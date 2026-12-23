@@ -79,7 +79,6 @@ const first = presets.zigzag;
     </div>
   </div>
   <div class="race__panel">
-    <span class="tube" data-first></span>
     <button class="race__go" type="button" data-go>転がす</button>
     <fieldset class="race__presets">
       <legend>青いレールの形</legend>
@@ -102,10 +101,13 @@ const first = presets.zigzag;
     <div class="race__say">
       <p data-verdict role="status">球が転がると勝ち負けがここに出ます</p>
       <p data-best class="race__best"></p>
+      <p data-calm-note class="race__best" hidden>動きを減らす設定のため、自動では転がしません。「転がす」を押すと、その 1 回だけ動きます</p>
     </div>
     <label class="check"><input type="checkbox" data-slow /> ¼ の速さで見る</label>
     <noscript><p>JavaScript を有効にするとレールを曲げて球を転がせます</p></noscript>
   </div>
+  <!-- 天井（ヘッダーの下）から最初の境目まで続く筒。ゴールを出た球は、ここを落ちて最初のレールへ着く -->
+  <span class="tube" data-first aria-hidden="true"></span>
 </section>
 
 <script>

@@ -1404,6 +1404,14 @@ html:has(.shutter:modal) {
   }
 }
 @media (max-width: 1240px) {
+  /* 点線の枠を出さない幅では、右の列が空くので、スマホは見本の中央に置く */
+  .phone-bench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .phone-bench > .phone {
+    justify-self: center;
+    width: 284px;
+  }
   .phone__plan {
     display: none;
   }

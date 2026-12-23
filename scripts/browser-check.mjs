@@ -1217,11 +1217,46 @@ async function calm(t) {
   await t.home();
   await page.waitForTimeout(1200);
   t.ok('動きを減らす設定では、勝手に転がらない', (await t.text('[data-clock="mine"]')) === '0.00');
+  t.ok('動きを減らす設定のため自動では転がらないことを、操作パネルが知らせる', await page.locator('[data-calm-note]').isVisible());
   t.ok('照明は、はじめから全部点いている', (await page.locator('[data-zone]:not([data-live])').count()) === 0);
+  // 自動では転がらないが、「転がす」を明示的に押した 1 回は、球が転がり、時計が途中の値を経て進む
+  const seen = page.evaluate(
+    () =>
+      new Promise((done) => {
+        const clock = document.querySelector('[data-clock="mine"]');
+        const values = new Set();
+        const stop = (reason) => {
+          clearInterval(timer);
+          clearTimeout(limit);
+          done({ values: [...values], reason });
+        };
+        const timer = setInterval(() => {
+          values.add(clock.textContent);
+          if (/0\.17 秒早く/.test(document.querySelector('[data-verdict]').textContent)) stop('');
+        }, 16);
+        // 転がらなくなった時に、止まらず待ち続けない
+        const limit = setTimeout(() => stop(`8 秒たっても結果が出ない（時計: ${[...values].join(',')} / 文: ${document.querySelector('[data-verdict]').textContent}）`), 8000);
+      }),
+  );
   await page.locator('[data-go]').click();
-  await t.until(() => /0\.17 秒早く/.test(document.querySelector('[data-verdict]').textContent));
-  t.ok('押すと、結果だけがすぐ出る', true);
-  await page.waitForTimeout(500);
+  const { values, reason } = await seen;
+  t.ok('動きを減らす設定でも、「転がす」を押すと、球が転がって時計が進む', !reason && values.some((v) => v !== '0.00' && v !== '1.46'), reason || values.join());
+  t.ok('転がり終えると、結果が出る', (await t.text('[data-clock="mine"]')) === '1.46');
+  // 形を変えた後の自動の転がしは、動かさずに結果だけを出す
+  await page.locator('label:has(input[value="dive"])').click();
+  await page.waitForTimeout(300);
+  // 直前の「ジグザグ」の結果（1.46）が残っているだけの場合を除くため、別の値になったことを見る
+  const dive = await t.text('[data-clock="mine"]');
+  t.ok('形を変えた時は、動かさずに結果だけがすぐ出る', /早く着きました|遅れました|同じ速さ/.test(await t.text('[data-verdict]')) && dive !== '0.00' && dive !== '1.46', dive);
+  await page.locator('label:has(input[value="zigzag"])').click();
+  await page.waitForTimeout(300);
+  // 開いたまま設定が変わっても、案内の表示が追従する
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await t.until(() => document.querySelector('[data-calm-note]').hidden);
+  t.ok('動きを減らす設定を切ると、案内が消える', true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await t.until(() => !document.querySelector('[data-calm-note]').hidden);
+  t.ok('動きを減らす設定に戻すと、案内がまた出る', true);
   await t.shot('race');
   // 動きを減らす設定でも、歯車は押すだけで回り、寄り道が記録される
   await t.show('#gears', 0);
@@ -1250,6 +1285,141 @@ async function calm(t) {
       .map((a) => `${a.animationName ?? a.transitionProperty ?? 'script'} ${a.effect.target.className} ${a.effect.getComputedTiming().activeDuration}ms`),
   );
   t.ok('動き続けるアニメーションがない', running.length === 0, running.join());
+}
+
+/**
+ * 筒と境目のレールが途切れない。ヒーロー右端の筒は天井（ヘッダーの下）から最初の境目まで 1 本で通り、
+ * 以降の筒は、前の境目の出口から次の境目の入口まで続く（浮き・ずれ・大きな隙間がない）
+ */
+async function tubes(t) {
+  const { page } = t;
+  await t.home();
+  await page.waitForTimeout(800);
+  const geo = () =>
+    page.evaluate(() => {
+      const ends = (edge) => {
+        const path = edge.querySelector('.rail--core');
+        const m = path.getScreenCTM();
+        const len = path.getTotalLength();
+        return [0, len].map((l) => {
+          const q = path.getPointAtLength(l).matrixTransform(m);
+          return { x: q.x, y: q.y + scrollY };
+        });
+      };
+      const near = (pts, x) => pts.reduce((a, b) => (Math.abs(a.x - x) <= Math.abs(b.x - x) ? a : b));
+      const rect = (e) => {
+        const b = e.getBoundingClientRect();
+        return { top: b.top + scrollY, bottom: b.bottom + scrollY, left: b.left, right: b.right };
+      };
+      const zones = [...document.querySelectorAll('[data-zone]')];
+      const first = rect(document.querySelector('[data-first]'));
+      const mid = (first.left + first.right) / 2;
+      const start = near(ends(zones[0].querySelector('.edge')), mid);
+      const race = rect(document.querySelector('.race'));
+      const edge = rect(zones[0].querySelector('.edge'));
+      const joins = [];
+      zones.forEach((z, i) => {
+        const next = zones[i + 1];
+        const tube = rect(z.querySelector(':scope > .tube'));
+        if (!next || tube.bottom - tube.top <= 0) return;
+        const c = (tube.left + tube.right) / 2;
+        const out = near(ends(z.querySelector('.edge')), c);
+        const into = near(ends(next.querySelector('.edge')), c);
+        joins.push({ i, rise: out.y - tube.top, sideways: Math.abs(out.x - c), gap: into.y - tube.bottom, off: Math.abs(into.x - c) });
+      });
+      return {
+        first: {
+          ceiling: first.top - race.top,
+          floor: first.bottom - edge.top,
+          gap: start.y - first.bottom,
+          off: Math.abs(start.x - mid),
+          inside: start.x >= first.left && start.x <= first.right,
+        },
+        joins,
+      };
+    });
+  for (const night of [false, true]) {
+    await page.evaluate((night) => {
+      document.documentElement.dataset.light = night ? 'night' : 'day';
+    }, night);
+    await page.waitForTimeout(300);
+    const g = await geo();
+    const label = night ? '夜' : '昼';
+    t.ok(`${label}・ヒーロー右端の筒は、上端が天井（ヘッダーの下）に付いている`, Math.abs(g.first.ceiling) <= 1, String(g.first.ceiling));
+    t.ok(`${label}・ヒーロー右端の筒は、下端が最初の境目の上端に付いている`, Math.abs(g.first.floor) <= 1.5, String(g.first.floor));
+    t.ok(`${label}・ヒーロー右端の筒の真下に、最初のレールの入口がある`, g.first.inside && g.first.off <= 2, JSON.stringify(g.first));
+    t.ok(`${label}・ヒーロー右端の筒の下端と、最初のレールの隙間が 30px 以下（宙に浮かない）`, g.first.gap >= -1.5 && g.first.gap <= 30, String(g.first.gap));
+    t.ok(`${label}・境目ごとの筒が 7 本ある`, g.joins.length === 7, String(g.joins.length));
+    for (const j of g.joins) {
+      t.ok(`${label}・${j.i + 1} 本目の筒は、出口のレールから始まり、次のレールの入口の真上で終わる`, j.rise >= 0 && j.rise <= 30 && j.sideways <= 40 && j.off <= 2 && j.gap >= 0 && j.gap <= 60, JSON.stringify(j));
+    }
+    await t.show('[data-zone] .edge', 260);
+    await t.page.waitForTimeout(500);
+    await t.shot(`tube-${night ? 'night' : 'day'}`);
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await t.shot(`hero-${night ? 'night' : 'day'}`);
+  }
+}
+
+/**
+ * dsh-mobile-ui の見本のスマホの置き場所。
+ * 点線の枠を出す 1241px 以上では左に寄せ（右に枠が並ぶ）、枠を出さない 1240px 以下では、見本の中央に置く。
+ * プラグインを外して 3 列ぶんがはみ出しても、ページに横スクロールが出ない
+ */
+async function phonePlace(t) {
+  const { page } = t;
+  await t.home();
+  const width = page.viewportSize().width;
+  await t.show('[data-phone]', 80);
+  await page.waitForTimeout(500);
+  const place = () =>
+    page.evaluate(() => {
+      const bench = document.querySelector('.phone-bench');
+      const phone = document.querySelector('.phone');
+      const plan = document.querySelector('.phone__plan');
+      const top = document.querySelector('.phone-bench__top');
+      const note = document.querySelector('.phone-bench__note');
+      // スマホは触れると少し傾く・膨らむので、大きさでなく中心で位置を測る
+      const b = bench.getBoundingClientRect();
+      const p = phone.getBoundingClientRect();
+      const left = p.left + p.width / 2 - b.left - 142;
+      const right = b.right - (p.left + p.width / 2) - 142;
+      return {
+        left,
+        right,
+        phone: phone.offsetWidth,
+        bench: b.width,
+        top: top.getBoundingClientRect().width,
+        note: note.getBoundingClientRect().width,
+        plan: getComputedStyle(plan).display !== 'none' && plan.getBoundingClientRect().width > 0 ? plan.getBoundingClientRect().toJSON() : null,
+        benchBox: bench.getBoundingClientRect().toJSON(),
+        phoneBox: phone.getBoundingClientRect().toJSON(),
+        over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+  const on = await place();
+  const mark = `${width}px`;
+  t.ok(`${mark}: スマホの幅は 284px のまま`, on.phone === 284, String(on.phone));
+  // 760px 以下は、見本全体が 284px の 1 列になる（従来どおり）
+  const full = width > 760 ? on.bench : 284;
+  t.ok(`${mark}: スイッチと注釈の幅は変わらない`, Math.abs(on.top - full) <= 1 && Math.abs(on.note - full) <= 1, JSON.stringify({ top: on.top, note: on.note, bench: on.bench }));
+  if (width > 1240) {
+    t.ok(`${mark}: 点線の枠があるので、スマホは左に寄っている`, Math.abs(on.left) <= 3, String(on.left));
+    t.ok(`${mark}: 点線の枠は、スマホの右にあり、見本からはみ出さない`, on.plan && on.plan.left >= on.phoneBox.right && on.plan.right <= on.benchBox.right + 0.5, JSON.stringify(on.plan));
+  } else {
+    t.ok(`${mark}: 点線の枠は出ない`, on.plan === null);
+    t.ok(`${mark}: スマホは見本の中央にある（左右の余白の差 3px 以内）`, Math.abs(on.left - on.right) <= 3, `${on.left} / ${on.right}`);
+  }
+  t.ok(`${mark}: 横スクロールが出ない`, on.over <= 0, String(on.over));
+  await t.shot('phone-on');
+  // プラグインを外すと、3 列ぶんの画面が枠を突き破る。それでも、スマホの位置は動かず、横スクロールも出ない
+  await page.locator('.phone-bench .switch').click();
+  await page.waitForTimeout(1200);
+  const off = await place();
+  t.ok(`${mark}: 外した状態でも、スマホは動かない`, Math.abs(off.left - on.left) <= 3 && Math.abs(off.right - on.right) <= 3, `${off.left} / ${off.right}`);
+  t.ok(`${mark}: 外して 3 列がはみ出しても、横スクロールが出ない`, off.over <= 0, String(off.over));
+  await t.shot('phone-off');
 }
 
 async function noWebgl(t) {
@@ -1864,7 +2034,7 @@ async function night(t) {
 
 const jobs = [];
 for (const [name, size] of Object.entries(sizes)) {
-  for (const [part, run] of Object.entries({ race, raceKeys, tools, journey, ruler, shutter, spill, orrery, plugins, report, pages, layout })) {
+  for (const [part, run] of Object.entries({ race, raceKeys, tools, journey, ruler, shutter, spill, orrery, plugins, report, pages, layout, tubes, phonePlace })) {
     // 3D に関わらない組では、時間のかかるソフトウェア描画を省く
     const webgl = ['race', 'raceKeys', 'tools', 'orrery', 'shutter'].includes(part);
     jobs.push([`${name}-${part}`, { ...size, webgl }, (t) => run(t, size.touch)]);
