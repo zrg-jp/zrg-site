@@ -1287,75 +1287,247 @@ async function calm(t) {
   t.ok('動き続けるアニメーションがない', running.length === 0, running.join());
 }
 
+/** 画面の px で測った、ヒーローの筒の中心線・太さ・両端の口金・最初のレールの始まりと、筒が掛かった文字や操作部 */
+const pipeNow = (page) =>
+  page.evaluate(() => {
+    const rect = (e) => e.getBoundingClientRect().toJSON();
+    const svg = document.querySelector('[data-first]');
+    const path = svg.querySelector('[data-pipe="glass"]');
+    const m = path.getScreenCTM();
+    const length = path.getTotalLength();
+    const points = [];
+    for (let s = 0; s <= length; s += 4) points.push(path.getPointAtLength(s).matrixTransform(m));
+    points.push(path.getPointAtLength(length).matrixTransform(m));
+    const line = points.map(({ x, y }) => ({ x, y }));
+    const half = parseFloat(getComputedStyle(svg).strokeWidth) / 2;
+    const rail = document.querySelector('[data-zone] .rail--core');
+    const start = rail.getPointAtLength(0).matrixTransform(rail.getScreenCTM());
+    const covered = [...document.querySelectorAll('.race__head p, .race__head .letters__word, .race__panel :is(button, label, dt, dd, p), .race__tools .tag, [data-knob], .pull')]
+      .filter((e) => e.getClientRects().length)
+      .filter((e) => {
+        const r = e.getBoundingClientRect();
+        return line.some((p) => Math.hypot(Math.max(r.left - p.x, 0, p.x - r.right), Math.max(r.top - p.y, 0, p.y - r.bottom)) < half);
+      })
+      .map((e) => e.textContent.trim() || e.className);
+    return {
+      line,
+      half,
+      length,
+      covered,
+      start: { x: start.x, y: start.y },
+      end: rect(svg.querySelector('[data-pipe="end"]')),
+      race: rect(document.querySelector('.race')),
+      stage: rect(document.querySelector('[data-stage]')),
+      panel: rect(document.querySelector('.race__panel')),
+      goal: rect(document.querySelector('.s-goal')),
+    };
+  });
+
+function pipeOk(t, label, g) {
+  const first = g.line[0];
+  const last = g.line[g.line.length - 1];
+  const show = (o) => JSON.stringify(o, (_, v) => (typeof v === 'number' ? Math.round(v * 10) / 10 : v));
+  t.ok(`${label}: 筒の口は天井ではなく、模型の高さにある`, first.y - g.half > g.stage.top + g.stage.height * 0.25 && first.y + g.half < g.panel.top, show({ first, stage: g.stage }));
+  t.ok(`${label}: 筒は、口から出口まで下り続け、右へ戻らない`, g.line.every((p, i) => !i || (p.y > g.line[i - 1].y - 0.01 && p.x > g.line[i - 1].x - 0.1)));
+  t.ok(`${label}: 筒の下の口は、最初のレールの始まりに載っている（すき間 2px 以内）`, Math.abs(last.x - g.start.x) <= 2 && Math.abs(last.y - g.start.y) <= 2, show({ last, start: g.start }));
+  t.ok(`${label}: 下の口金が、レールの端を覆う`, g.end.top < g.start.y - 7 && g.end.bottom > g.start.y + 3, show(g.end));
+  t.ok(`${label}: 筒が画面の右へはみ出さない`, last.x + g.half <= g.race.right + 0.5, show(last));
+  t.ok(`${label}: 筒が、文字・ボタン・つまみ・名札に掛からない`, g.covered.length === 0, g.covered.join());
+}
+
 /**
- * 筒と境目のレールが途切れない。ヒーロー右端の筒は最初の境目の上端に付き、
- * 以降の筒は、前の境目の出口から次の境目の入口まで続く（浮き・ずれ・大きな隙間がない）
+ * 筒とレールが途切れない。ヒーローの筒は、ゴールの鐘から最初のレールまで 1 本で続き、
+ * 以降の筒は、前の境目の出口から次の境目のレールの始まりまで続く（浮き・ずれ・すき間がない）
  */
 async function tubes(t) {
   const { page } = t;
   await t.home();
+  // ゴールした球が、筒の中を通って出てくる。球の中心と、筒の中心線の距離を毎コマ測る
+  const watch = () => page.evaluate(
+    () =>
+      new Promise((done) => {
+        const ball = document.querySelector('[data-ball]');
+        const path = document.querySelector('[data-pipe="glass"]');
+        const seen = [];
+        let from = 0;
+        let began = 0;
+        const frame = (now) => {
+          began ||= now;
+          // ゴールの知らせが壊れて球が出てこない時も、待ち続けずに失敗として返す
+          if (now - began > 10000) return done({ seen, out: false });
+          if ('out' in ball.dataset) {
+            from ||= now;
+            const b = ball.getBoundingClientRect();
+            const c = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+            const m = path.getScreenCTM();
+            const length = path.getTotalLength();
+            let near = { d: Infinity, s: 0, rest: 0 };
+            for (let s = 0; s <= length; s += 3) {
+              const q = path.getPointAtLength(s).matrixTransform(m);
+              const d = Math.hypot(q.x - c.x, q.y - c.y);
+              if (d < near.d) near = { d, s: s / length, rest: length - s };
+            }
+            // 出口の手前（球 1 個ぶん）からは、レールに載る位置へ寄っていく
+            if (near.rest < b.width * 1.5 || now - from > 4000) return done({ seen, out: near.rest < b.width * 1.5 });
+            seen.push(near);
+          }
+          requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }),
+  );
+  let { seen: ride, out } = await watch();
+  // 端末が重くて途中のコマがほとんど取れなかった時だけ、転がし直して測り直す
+  for (let i = 0; i < 3 && ride.length < 4; i++) {
+    await page.locator('[data-go]').click();
+    await t.until(() => !('out' in document.querySelector('[data-ball]').dataset));
+    ({ seen: ride, out } = await watch());
+  }
+  t.ok('ゴールした球が、筒の中に現れる', ride.length > 0, ride.length ? '' : '10 秒待っても、筒の中の球を 1 コマも測れない');
+  const worst = Math.max(...ride.map((r) => r.d));
+  t.ok(
+    'ゴールした球は、筒の口に現れ、中心線から 4px 以内を通って下の口まで進む',
+    out && ride.length > 3 && ride[0].s < 0.35 && worst <= 4,
+    `${ride.length} コマ / 最初 ${ride[0].s.toFixed(2)} / ずれ ${worst.toFixed(1)}px`,
+  );
+  // 落ちている途中でページの幅が変わっても筒から外れず、転がし直したら、落ちかけの球は残らない
+  const disturb = () => page.evaluate(async () => {
+    const ball = document.querySelector('[data-ball]');
+    const path = document.querySelector('[data-pipe="glass"]');
+    const out = () => 'out' in ball.dataset;
+    // 筒の置き直しは描画の直前に済むので、描いた後の位置を測る
+    const painted = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    const waitFor = async (fn) => {
+      for (const end = performance.now() + 10000; performance.now() < end; await painted()) if (fn()) return true;
+      return false;
+    };
+    const near = () => {
+      const b = ball.getBoundingClientRect();
+      const m = path.getScreenCTM();
+      const length = path.getTotalLength();
+      let best = { d: Infinity, rest: 0 };
+      for (let s = 0; s <= length; s += 3) {
+        const q = path.getPointAtLength(s).matrixTransform(m);
+        const d = Math.hypot(q.x - b.x - b.width / 2, q.y - b.y - b.height / 2);
+        if (d < best.d) best = { d, rest: length - s };
+      }
+      return best;
+    };
+    const go = document.querySelector('[data-go]');
+    scrollTo({ top: 0, behavior: 'instant' });
+    go.click();
+    if (!(await waitFor(() => !out())) || !(await waitFor(out))) return null;
+    document.body.style.width = '70%';
+    const seen = [];
+    for (let i = 0; i < 4; i++) {
+      await painted();
+      seen.push(near());
+    }
+    const falling = seen[3].rest > 80;
+    go.click();
+    await painted();
+    await painted();
+    const after = { out: out(), rest: near().rest };
+    document.body.style.width = '';
+    return { falling, worst: Math.max(...seen.map((r) => r.d)), after };
+  });
+  let shaken = await disturb();
+  // 重くて、測る前に落ちきった時だけやり直す
+  for (let i = 0; i < 3 && shaken && !shaken.falling && shaken.worst <= 4; i++) shaken = await disturb();
+  t.ok('落ちている途中でページの幅が変わっても、球は筒の中心線から 4px 以内にいる', shaken?.falling && shaken.worst <= 4, JSON.stringify(shaken));
+  t.ok('落ちている途中で転がし直すと、球は隠れて、筒の外（最初のレール）へ戻る', !shaken.after.out && shaken.after.rest < 40, JSON.stringify(shaken.after));
+  await t.until(() => 'out' in document.querySelector('[data-ball]').dataset);
   await page.waitForTimeout(800);
-  const geo = () =>
+  const joints = () =>
     page.evaluate(() => {
       const ends = (edge) => {
         const path = edge.querySelector('.rail--core');
         const m = path.getScreenCTM();
-        const len = path.getTotalLength();
-        return [0, len].map((l) => {
-          const q = path.getPointAtLength(l).matrixTransform(m);
-          return { x: q.x, y: q.y + scrollY };
-        });
-      };
-      const near = (pts, x) => pts.reduce((a, b) => (Math.abs(a.x - x) <= Math.abs(b.x - x) ? a : b));
-      const rect = (e) => {
-        const b = e.getBoundingClientRect();
-        return { top: b.top + scrollY, bottom: b.bottom + scrollY, left: b.left, right: b.right };
+        return [0, path.getTotalLength()].map((l) => path.getPointAtLength(l).matrixTransform(m));
       };
       const zones = [...document.querySelectorAll('[data-zone]')];
-      const first = rect(document.querySelector('[data-first]'));
-      const mid = (first.left + first.right) / 2;
-      const start = near(ends(zones[0].querySelector('.edge')), mid);
-      const edge = rect(zones[0].querySelector('.edge'));
-      const joins = [];
-      zones.forEach((z, i) => {
-        const next = zones[i + 1];
-        const tube = rect(z.querySelector(':scope > .tube'));
-        if (!next || tube.bottom - tube.top <= 0) return;
+      return zones.slice(0, -1).map((z, i) => {
+        const tube = z.querySelector(':scope > .tube').getBoundingClientRect();
         const c = (tube.left + tube.right) / 2;
-        const out = near(ends(z.querySelector('.edge')), c);
-        const into = near(ends(next.querySelector('.edge')), c);
-        joins.push({ i, rise: out.y - tube.top, sideways: Math.abs(out.x - c), gap: into.y - tube.bottom, off: Math.abs(into.x - c) });
+        const out = ends(z.querySelector('.edge'))[1];
+        const into = ends(zones[i + 1].querySelector('.edge'))[0];
+        return { i, rise: out.y - tube.top, sideways: Math.abs(out.x - c), gap: into.y - tube.bottom, off: Math.abs(into.x - c) };
       });
-      return {
-        first: {
-          floor: first.bottom - edge.top,
-          gap: start.y - first.bottom,
-          off: Math.abs(start.x - mid),
-          inside: start.x >= first.left && start.x <= first.right,
-        },
-        joins,
-      };
     });
   for (const night of [false, true]) {
     await page.evaluate((night) => {
       document.documentElement.dataset.light = night ? 'night' : 'day';
     }, night);
     await page.waitForTimeout(300);
-    const g = await geo();
     const label = night ? '夜' : '昼';
-    t.ok(`${label}・ヒーロー右端の筒は、下端が最初の境目の上端に付いている`, Math.abs(g.first.floor) <= 1.5, String(g.first.floor));
-    t.ok(`${label}・ヒーロー右端の筒の真下に、最初のレールの入口がある`, g.first.inside && g.first.off <= 2, JSON.stringify(g.first));
-    t.ok(`${label}・ヒーロー右端の筒の下端と、最初のレールの隙間が 30px 以下（宙に浮かない）`, g.first.gap >= -1.5 && g.first.gap <= 30, String(g.first.gap));
-    t.ok(`${label}・境目ごとの筒が 7 本ある`, g.joins.length === 7, String(g.joins.length));
-    for (const j of g.joins) {
-      t.ok(`${label}・${j.i + 1} 本目の筒は、出口のレールから始まり、次のレールの入口の真上で終わる`, j.rise >= 0 && j.rise <= 30 && j.sideways <= 40 && j.off <= 2 && j.gap >= 0 && j.gap <= 60, JSON.stringify(j));
+    const g = await pipeNow(page);
+    pipeOk(t, `${label}・図`, g);
+    const mouth = g.line[0];
+    t.ok(`${label}・図: 筒の口は、鐘の背中に付いている`, Math.abs(mouth.x - g.goal.right) <= 10 && mouth.y > g.goal.top && mouth.y < g.goal.bottom, JSON.stringify({ mouth, goal: g.goal }));
+    const joins = await joints();
+    t.ok(`${label}・境目ごとの筒が 7 本ある`, joins.length === 7, String(joins.length));
+    for (const j of joins) {
+      t.ok(`${label}・${j.i + 1} 本目の筒は、出口のレールから始まり、次のレールの始まりに載って終わる`, j.rise >= 0 && j.rise <= 30 && j.sideways <= 40 && j.off <= 2 && Math.abs(j.gap) <= 2, JSON.stringify(j));
     }
     await t.show('[data-zone] .edge', 260);
-    await t.page.waitForTimeout(500);
+    await page.waitForTimeout(500);
     await t.shot(`tube-${night ? 'night' : 'day'}`);
-    await page.evaluate(() => scrollTo(0, 0));
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     await page.waitForTimeout(300);
     await t.shot(`hero-${night ? 'night' : 'day'}`);
+  }
+}
+
+/** 3D の模型でも、鐘の背中から筒が出る。ポインターで模型が傾いても、画面の高さが低くても離れない */
+async function pipe3d(t) {
+  const { page } = t;
+  await t.home();
+  await settled(page);
+  // まっすぐな間は壁の色が抜けるので、鐘の真ちゅう色だけを見分けられる
+  await page.locator('label:has(input[value="straight"])').click();
+  await settled(page);
+  await page.waitForTimeout(1500);
+  // しきい値（赤 − 青 > 40 の点が 6 割超）は、いまの真ちゅう色と照明が前提。three-view.ts の色や明かりを変えたら測り直す。
+  // 壁は灰色なので、真ちゅうの反射で白く飛ぶ点を除いても、管があれば半分を大きく超える
+  const brass = async (mouth) => {
+    const clip = { x: Math.round(mouth.x - 18), y: Math.round(mouth.y - 5), width: 8, height: 8 };
+    const png = (await page.screenshot({ clip })).toString('base64');
+    return page.evaluate(async (png) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+      const g = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+      g.drawImage(bitmap, 0, 0);
+      const { data } = g.getImageData(0, 0, bitmap.width, bitmap.height);
+      let gold = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] - data[i + 2] > 40) gold++;
+      return gold / (data.length / 4);
+    }, png);
+  };
+  const { width, height } = page.viewportSize();
+  const sizes = t.touch ? [height] : [height, 680];
+  for (const h of sizes) {
+    await page.setViewportSize({ width, height: h });
+    await page.waitForTimeout(700);
+    for (const [x, y] of t.touch ? [[0, 0]] : [[width / 2, h / 2], [4, h - 4], [width - 4, 70]]) {
+      if (!t.touch) await page.mouse.move(x, y);
+      await page.waitForTimeout(1500);
+      const label = `3D・${width}×${h}・ポインター (${Math.round(x)},${Math.round(y)})`;
+      const g = await pipeNow(page);
+      pipeOk(t, label, g);
+      if (h === height && x === 4) await t.shot('joint');
+      const share = await brass(g.line[0]);
+      t.ok(`${label}: 筒の口のすぐ左に、鐘の真ちゅう色の管がある`, share > 0.6, `${Math.round(share * 100)}%`);
+    }
+  }
+  await page.setViewportSize({ width, height });
+  await page.locator('label:has(input[value="zigzag"])').click();
+  await settled(page);
+  for (const night of [false, true]) {
+    await page.evaluate((night) => {
+      document.documentElement.dataset.light = night ? 'night' : 'day';
+      document.dispatchEvent(new CustomEvent('zrg:light'));
+    }, night);
+    await page.waitForTimeout(1500);
+    await t.shot(night ? 'night' : 'day');
   }
 }
 
@@ -2038,6 +2210,7 @@ for (const [name, size] of Object.entries(sizes)) {
   }
   jobs.push([`${name}-night`, { ...size, webgl: false, night: true }, night]);
 }
+for (const [name, size] of Object.entries(sizes)) jobs.push([`${name}-pipe3d`, { ...size }, pipe3d]);
 for (const name of ['pc1440', 'pc1024']) jobs.push([`${name}-raceLow`, { ...sizes[name] }, raceLow]);
 for (const [name, size] of Object.entries(sizes)) {
   jobs.push([`${name}-raceLayout`, { ...size, webgl: false }, raceLayout]);

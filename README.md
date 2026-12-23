@@ -55,6 +55,7 @@ Work を増やすときは、`src/data/site.ts` の `works` に足し、実演�
 |---|---|---|
 | 寄り道レースの計算 | `src/lib/track.ts` | なし（純粋な計算） |
 | 寄り道レースの描画（3D と図）、壁の道具 | `src/scripts/race/` | 形を変える。鐘で衝撃を送る |
+| ゴールの鐘から最初のレールまでの筒 | `src/scripts/race/pipe.ts`、`src/lib/chute.ts` | 鐘の位置と操作パネルの高さから形を決め、球の道として渡す |
 | 区画の境目、球の道、照明 | `src/scripts/line.ts`、`src/lib/curve.ts`、`src/lib/route.ts` | 形を変える、聞く。球が届いたことを知らせる |
 | 見出しの文字 | `src/scripts/letters.ts` | 形、衝撃、照明を聞く |
 | 折れ尺 | `src/scripts/ruler.ts` | 言葉を変える。測る時に形を聞く |

@@ -1,4 +1,4 @@
-import { START_Y, WIDTH, type Track } from '../../lib/track.ts';
+import { END_Y, START_Y, WIDTH, type Track } from '../../lib/track.ts';
 import type { BallState, RaceView, Scene, ToolName } from './view.ts';
 
 /** SVG の座標。1m を 100 とし、上下を返す */
@@ -15,11 +15,11 @@ export function trackPath(track: Track): string {
   return d;
 }
 
-/** 道具の名札の位置。レールの下の空いた所へ、左から順に並べる */
+/** 道具の名札の位置。つまみや名札どうしが重ならないよう、3D と同じく模型の左の余白に縦に並べる */
 export const TOOL_PLACE: Record<ToolName, { x: number; y: number }> = {
-  tape: { x: -0.1, y: 0.42 },
-  spanner: { x: 0.36, y: 0.06 },
-  driver: { x: 0.9, y: 0.06 },
+  tape: { x: -0.34, y: 0.84 },
+  spanner: { x: -0.34, y: 0.48 },
+  driver: { x: -0.34, y: 0.12 },
 };
 
 /** 3D を読み込む前と、WebGL が使えない環境で使う */
@@ -61,6 +61,7 @@ export function createSvgView(svg: SVGSVGElement): RaceView {
     },
     project,
     toolAt: (tool) => project(TOOL_PLACE[tool].x, TOOL_PLACE[tool].y),
+    outlet: () => project(WIDTH + 0.27, END_Y + 0.08),
     ring() {},
     highlight() {},
     use: () => Promise.resolve(),

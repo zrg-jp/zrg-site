@@ -46,10 +46,14 @@ const RAIL = 0.02;
 const GAUGE = 0.05;
 const Z_MINE = 0.62;
 const Z_STRAIGHT = 0.26;
+/** 鐘の中へ転がり込む速さ（m/秒） */
+const LEAVE_SPEED = 3;
 const RINGS = 150;
 const SIDES = 8;
+/** 手前の鐘の背中に付く、ページへ続く筒の口の横位置（m） */
+const OUTLET = WIDTH + 0.4;
 /** 画面に必ず収める範囲（m） */
-const FRAME = { left: -0.36, right: 3.4, bottom: -0.08, top: 1.72 };
+const FRAME = { left: -0.36, right: 3.44, bottom: -0.08, top: 1.72 };
 
 /** xy 平面の曲線に沿う管。つまみを動かすたびに頂点だけを書き換える */
 class RailTube {
@@ -372,6 +376,8 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
     world.add(g);
     return { group: g, shake: 0 };
   });
+  // 手前の鐘の背中から、ページへ続く筒の口までをつなぐ短い管
+  add(world, new CylinderGeometry(0.09, 0.075, 0.09, 32).rotateZ(-Math.PI / 2), mat.brass, OUTLET - 0.065, END_Y + BALL, Z_MINE);
 
   // --- 球と、0.1 秒ごとの残像 ---
   const ballGeometry = new SphereGeometry(BALL, 48, 32);
@@ -434,9 +440,9 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
   const toolbox: Record<ToolName, { swinger: Swinger; tag: Vector3 }> = {
     // 名札は、つまみの上下する範囲（横位置 0.2・0.7・1.35・2.2 の帯）の外、模型の左の余白に縦に並べる。
     // つまみを下限 6 cm や急降下の形にしても、札がつまみを覆わない
-    tape: { swinger: swingers[1], tag: new Vector3(-0.34, 0.8, 0.14) },
+    tape: { swinger: swingers[1], tag: new Vector3(-0.34, 0.84, 0.14) },
     spanner: { swinger: swingers[0], tag: new Vector3(-0.34, 0.48, 0.14) },
-    driver: { swinger: swingers[2], tag: new Vector3(-0.34, 0.16, 0.14) },
+    driver: { swinger: swingers[2], tag: new Vector3(-0.34, 0.12, 0.14) },
   };
   let job: Job | null = null;
 
@@ -587,15 +593,13 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
       if (job.time >= 1.15) job = null;
     }
     if (leaving) {
-      // 鐘を鳴らした球は、右の筒へ飛び込んでページへ落ちていく
-      leaving.vy -= 9.8 * dt;
-      mineBall.position.x += leaving.vx * dt;
-      mineBall.position.y += leaving.vy * dt;
-      mineBall.rotation.z -= (leaving.vx * dt) / BALL;
+      // 鐘を鳴らした球は、そのまま鐘の中へ転がり込む
+      mineBall.position.x += LEAVE_SPEED * dt;
+      mineBall.rotation.z -= (LEAVE_SPEED * dt) / BALL;
       moving = shadows = true;
-      if (mineBall.position.y < -1.2) {
+      if (mineBall.position.x > WIDTH + 0.2) {
         mineBall.visible = false;
-        leaving = null;
+        leaving = false;
       }
     }
     for (const s of swingers) {
@@ -626,7 +630,7 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
     dirty = false;
     return moving && visible.visible;
   }
-  let leaving: { vx: number; vy: number } | null = null;
+  let leaving = false;
 
   /** 色を目標へ寄せる。まだ離れていれば true */
   function fade(color: Color, goal: Color, k: number): boolean {
@@ -753,7 +757,7 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
         if (ghostNow) ghost.shape(ghostNow);
       }
       if (scene.mineBall.x < WIDTH) {
-        leaving = null;
+        leaving = false;
         mineBall.visible = true;
       }
       if (!leaving && mineBall.visible) placeBall(mineBall, scene.mineBall, scene.mine, Z_MINE);
@@ -764,6 +768,7 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
     },
     project: (x, y) => toStage(x, y - 0.045, Z_MINE + 0.17),
     toolAt: (tool) => toStage(...toolbox[tool].tag.toArray()),
+    outlet: () => toStage(OUTLET, END_Y + BALL, Z_MINE),
     ring(which) {
       bells[which].shake = isCalm() ? 0 : 1;
       invalidate(true);
@@ -789,7 +794,7 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
     },
     leave() {
       if (isCalm()) return;
-      leaving = { vx: 1.9, vy: 1.5 };
+      leaving = true;
       invalidate(true);
     },
     mark: paintBall,

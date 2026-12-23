@@ -1,10 +1,11 @@
 // ADR-20261223-1216
 // ページを貫くレールと、そこを転がる球。スクロールは奪わず、読んでいる高さへ球が追いつく。
+import { fromEnd, lengthOf } from '../lib/chute.ts';
 import { abovePath, EDGE_SPAN, edgePoints, pitch, toPath, type Dir, type Point } from '../lib/curve.ts';
 import { readingLine, Route, type Leg } from '../lib/route.ts';
 import { END_Y, KNOB_X, MAX_Y, MIN_Y, START_Y, WIDTH } from '../lib/track.ts';
 import { isCalm, need, recall, store } from './env.ts';
-import { bend, emit, find, gears, journey, log, name, on, shape } from './garage.ts';
+import { bend, chute, emit, find, gears, journey, log, name, on, shape } from './garage.ts';
 import { buzz, clack, pluck, relay, setRoll, stopRoll, thud } from './sound.ts';
 import { pull, run, type Spring } from './ticker.ts';
 
@@ -36,7 +37,7 @@ export function setupLine() {
   const ball = need<HTMLElement>(document, '[data-ball]');
   const mark = need<HTMLElement>(ball, '[data-mark]');
   const box = document.querySelector<HTMLElement>('[data-spill]');
-  const firstTube = document.querySelector<HTMLElement>('[data-first]');
+  const firstTube = document.querySelector('[data-first]');
   const zones: Zone[] = [...document.querySelectorAll<HTMLElement>('[data-zone]')].map((el) => ({
     el,
     edge: need<HTMLElement>(el, '[data-edge]'),
@@ -107,10 +108,10 @@ export function setupLine() {
       legs.push({ kind: 'edge', points: path });
       const from = zones[i - 1];
       if (before && from) {
-        // 筒は、前の境目の出口から、この境目の入口まで
+        // 筒は、前の境目の出口から、この境目のレールが始まる所まで。すき間を空けない
         const head = before[before.length - 1].y + radius * 0.2;
         from.tube.style.top = `${head - from.box.y}px`;
-        from.tube.style.height = `${Math.max(0, path[0].y - radius * 1.6 - head)}px`;
+        from.tube.style.height = `${Math.max(0, px[0].y - head)}px`;
       }
     });
     const last = legs[legs.length - 1].points;
@@ -122,6 +123,12 @@ export function setupLine() {
       });
     route = new Route(legs, innerHeight * SLOW, page - 2);
     for (const z of zones) z.painted = -1;
+    if (inChute) {
+      // 落ちている途中で大きさが変わっても、筒の出口は新しいレールの始まりにある
+      jumpTo(route.from);
+      at = route.at(q);
+      show();
+    }
     run(step);
   }
 
@@ -139,6 +146,19 @@ export function setupLine() {
   /** 筒から落ちてくる途中や、つついて跳ねた時の、レールからの高さ */
   let air = 0;
   let airSpeed = 0;
+  /** ゴールの筒を通っている間。air は、筒の出口までの道のりになる */
+  let inChute = false;
+  /** 落下も跳ねもやめて、レールの上に置く */
+  const settle = () => {
+    inChute = false;
+    air = airSpeed = 0;
+  };
+  /** 筒の中心線を落ちて、出口の手前からレールに載る位置へ寄る道 */
+  const chuteWay = () => [
+    ...chute.points.slice(0, -1),
+    { x: chute.points[chute.points.length - 1].x, y: at.y - radius * 1.5 },
+    { x: at.x, y: at.y },
+  ];
   let arrived = false;
 
   /** 読み始める前は、最初の境目の山の上で待つ。画面の下端に見えて、いまにも転がりそうに揺れる */
@@ -179,8 +199,8 @@ export function setupLine() {
   }
 
   function show() {
-    const down = air > 0 ? air : 0;
-    ball.style.transform = `translate3d(${(at.x - radius).toFixed(1)}px, ${(at.y - radius - down).toFixed(1)}px, 0)`;
+    const p = inChute ? fromEnd(chuteWay(), air) : { x: at.x, y: at.y - Math.max(air, 0) };
+    ball.style.transform = `translate3d(${(p.x - radius).toFixed(1)}px, ${(p.y - radius).toFixed(1)}px, 0)`;
     mark.style.rotate = `${angle.toFixed(3)}rad`;
   }
 
@@ -189,6 +209,7 @@ export function setupLine() {
     if (q < 0) jumpTo(firstTube && scrollY < 40 ? route.from : goal);
     if (isCalm()) {
       // 動かさずに、いま読んでいる区画の入口へ置く
+      settle();
       q = goal;
       const own = Math.max(0, route.spans.findLastIndex((s) => s.kind === 'edge' && s.from <= goal));
       at = { ...route.at(route.spans[own].to - 0.01), leg: own, t: 1 };
@@ -210,10 +231,14 @@ export function setupLine() {
     if (!jumped) angle += (onEdge ? dx : dx + dy * 0.35) / radius;
 
     if (air > 0 || airSpeed) {
-      airSpeed -= 3000 * dt;
+      // 筒の下りでは、傾きのぶんだけ加速する
+      const steep = inChute ? fromEnd(chuteWay(), air).dy : 1;
+      airSpeed -= 3000 * steep * dt;
       air += airSpeed * dt;
+      if (inChute) angle -= (airSpeed * dt * (1 - 0.65 * steep)) / radius;
       if (air <= 0) {
         air = 0;
+        inChute = false;
         airSpeed = airSpeed < -260 ? -airSpeed * 0.34 : 0;
         clack(airSpeed ? 0.35 : 0.12, 1400);
       }
@@ -273,29 +298,37 @@ export function setupLine() {
     zoneName = label;
   }
 
-  function release() {
+  /** 最初のレールへ球を出す。ゴールした時は筒の口から、先にスクロールした時は筒のまっすぐな所から落とす */
+  function release(scrolled = false) {
     if (released && ball.hasAttribute('data-out')) return;
     released = true;
     ball.dataset.out = '';
-    if (!isCalm() && firstTube && q <= waiting() + 1) {
+    if (!isCalm() && chute.points.length && q <= waiting() + 1) {
       jumpTo(route.from);
-      air = firstTube.offsetHeight + radius * 2;
-      airSpeed = -300;
+      at = route.at(q);
+      inChute = true;
+      air = lengthOf(chuteWay().slice(scrolled ? chute.fall : 0));
+      airSpeed = scrolled ? -300 : -520;
+      // 前にいた所が一瞬見えないよう、すぐに置き直す
+      show();
     }
     run(step);
   }
-  on('goal', release);
+  on('goal', () => release());
   on('start', () => {
     // ページの上で転がし直した時は、出発台の球とページの球が 2 つ見えないようにする
     if (q > waiting() + 1 || !firstTube) return;
     ball.removeAttribute('data-out');
     released = false;
+    settle();
   });
+  // 筒とページのレールは別々に測り直すので、筒が動いた時にも球を中へ置き直す
+  on('pipe', () => inChute && show());
 
   addEventListener(
     'scroll',
     () => {
-      if (!ball.hasAttribute('data-out')) release();
+      if (!ball.hasAttribute('data-out')) release(true);
       run(step);
     },
     { passive: true },
@@ -463,5 +496,5 @@ export function setupLine() {
   new ResizeObserver(measure).observe(document.body);
   measure();
   // 途中から開いた時は、そこまでの照明を先に点けておく
-  if (scrollY > 40) release();
+  if (scrollY > 40) release(true);
 }

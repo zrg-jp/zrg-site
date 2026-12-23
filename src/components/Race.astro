@@ -48,7 +48,8 @@ const first = presets.zigzag;
       <circle class="s-ball" data-svg="straight-ball" cx="0" cy={py(START_Y) - 8} r="8"></circle>
       <circle class="s-ball s-ball--mine" data-svg="mine-ball" cx="0" cy={py(START_Y) - 8} r="8"></circle>
       {KNOB_X.map((x, i) => <circle class="s-knob" data-svg="knob" cx={px(x)} cy={py(first[i])} r="8" />)}
-      <circle class="s-goal" cx={px(WIDTH) + 10} cy={py(END_Y) - 6} r="6"></circle>
+      {/* 左に口を開けた鐘。背中から筒が出る */}
+      <path class="s-goal" d={`M${px(WIDTH) + 5} ${py(END_Y) - 22}q21 1 21 14t-21 14z`}></path>
     </svg>
     {
       KNOB_X.map((x, i) => (
@@ -79,7 +80,6 @@ const first = presets.zigzag;
     </div>
   </div>
   <div class="race__panel">
-    <span class="tube" data-first aria-hidden="true"></span>
     <button class="race__go" type="button" data-go>転がす</button>
     <fieldset class="race__presets">
       <legend>青いレールの形</legend>
@@ -107,6 +107,24 @@ const first = presets.zigzag;
     <label class="check"><input type="checkbox" data-slow /> ¼ の速さで見る</label>
     <noscript><p>JavaScript を有効にするとレールを曲げて球を転がせます</p></noscript>
   </div>
+  <!-- 青いレールの鐘から、最初の境目のレールまで続く 1 本の筒。ゴールした球は、この中を通ってページへ出る。形は scripts/race/pipe.ts が決める -->
+  <svg class="race__pipe" data-first aria-hidden="true">
+    <defs>
+      <linearGradient id="pipe-cap">
+        <stop stop-color="#8d979e"></stop>
+        <stop offset="0.4" stop-color="#eef1f3"></stop>
+        <stop offset="1" stop-color="#8d979e"></stop>
+      </linearGradient>
+    </defs>
+    <path class="pipe__shadow" data-pipe="shadow"></path>
+    <path class="pipe__glass" data-pipe="glass"></path>
+    <path class="pipe__dim" data-pipe="dim"></path>
+    <path class="pipe__ring" data-pipe="ring"></path>
+    <path class="pipe__shine" data-pipe="shine"></path>
+    <path class="pipe__wall" data-pipe="wall"></path>
+    <rect class="pipe__cap" data-pipe="mouth"></rect>
+    <rect class="pipe__cap" data-pipe="end"></rect>
+  </svg>
 </section>
 
 <script>
