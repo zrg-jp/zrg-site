@@ -23,6 +23,10 @@ npm run deploy          # cf deploy（本番へ配信）
 cf deploy --dry-run     # ビルドと配信内容の確認だけ
 ```
 
+## CI とプレビュー
+
+PR と `main` への push で、型・テスト・ビルド・`cf build` を GitHub Actions が確かめます。同じリポジトリ（Private）の PR には、Cloudflare Workers の Preview URL がコメントされます。1 回だけの設定（API トークンと GitHub Secrets）は [docs/ci-preview.md](docs/ci-preview.md) にあります。
+
 ## 直す場所
 
 | 変えたいもの | ファイル |
@@ -34,6 +38,7 @@ cf deploy --dry-run     # ビルドと配信内容の確認だけ
 | 寄り道の一覧（部品箱と作業日報） | `src/lib/detours.ts` |
 | セキュリティヘッダー | `public/_headers` |
 | 配信の設定 | `cloudflare.config.ts` |
+| CI とプレビュー | `.github/workflows/ci.yml`、`docs/ci-preview.md` |
 
 記事の先頭には次の項目を書きます。`draft: true` を足すと公開しません。
 
