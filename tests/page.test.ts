@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { beside, chutePath, fromEnd, lengthOf } from '../src/lib/chute.ts';
 import { bow, edgePoints, knobsFromText, pitch, sag, trackFromText } from '../src/lib/curve.ts';
 import { detours } from '../src/lib/detours.ts';
 import { TRAIN } from '../src/lib/gears.ts';
@@ -287,4 +288,37 @@ test('ADR-20261223-2232: 日本語文言の文体・句点・表記が役割ご�
     assert.ok(!d.todo.includes('。') && !d.done.includes('。'), `${d.id}: 寄り道項目に句点`);
     assert.ok(/(?:た|だ)$/.test(d.done) && !/てみた$/.test(d.done), `${d.id}: 寄り道記録の文末不統一「${d.done}」`);
   }
+});
+
+test('ゴールの筒は、どの画面でも口から出口まで下り続け、曲がりが折れない', () => {
+  // [口の x, 口の y, 落ちる線の x, 出口の y, 操作パネルの上端, 太さ]
+  for (const [x, y, to, bottom, floor, width] of [
+    [1016, 430, 1404, 783, 577, 44],
+    [738, 330, 998, 645, 453, 44],
+    [796, 310, 1248, 610, 412, 44],
+    [342, 398, 368, 974, 541, 32],
+    [360, 398, 368, 974, 541, 32],
+  ]) {
+    const { points, fall } = chutePath({ x, y }, to, bottom, width * 1.9, floor);
+    assert.deepEqual(points[0], { x, y });
+    assert.ok(Math.abs(points[points.length - 1].x - to) < 1e-6 && points[points.length - 1].y === bottom);
+    points.forEach((p, i) => i && assert.ok(p.y > points[i - 1].y && p.x > points[i - 1].x - 1e-6, `${i}`));
+    assert.ok(points[fall].y <= floor, '曲がりは操作パネルの上で終わる');
+    // 1 か所で急に折れない
+    for (let i = 1; i < points.length - 1; i++) {
+      const a = Math.atan2(points[i].y - points[i - 1].y, points[i].x - points[i - 1].x);
+      const b = Math.atan2(points[i + 1].y - points[i].y, points[i + 1].x - points[i].x);
+      assert.ok(Math.abs(b - a) < 0.1, `${i}: ${b - a}`);
+    }
+  }
+});
+
+test('筒の壁は中心線から同じだけ離れ、道のりを戻ると口に着く', () => {
+  const { points } = chutePath({ x: 100, y: 100 }, 500, 600, 84);
+  const wall = beside(points, 22);
+  wall.forEach((p, i) => assert.ok(Math.abs(Math.hypot(p.x - points[i].x, p.y - points[i].y) - 22) < 1e-6));
+  const back = fromEnd(points, lengthOf(points));
+  assert.ok(Math.hypot(back.x - 100, back.y - 100) < 1e-6);
+  const end = fromEnd(points, 0);
+  assert.deepEqual([end.x, end.y, end.dx, end.dy], [500, 600, 0, 1]);
 });

@@ -655,11 +655,12 @@ html.js .nojs-only {
 .is-near .peg--cap {
   stroke-width: 15px;
 }
-/* 透明な筒。球はこの中を落ちて、次の境目へ出る */
+/* 透明な筒。球はこの中を落ちて、次の境目へ出る。下の口は、次の境目のレールの始まり（lib/curve.ts の EDGE_TOP）に載せる */
 .tube {
   position: absolute;
+  z-index: 1;
   top: calc(var(--edge) * 0.72);
-  bottom: 40px;
+  bottom: calc(var(--edge) * -0.1);
   width: var(--tube);
   border: 2px solid rgb(255 255 255 / 0.5);
   border-width: 0 2px;
@@ -670,13 +671,19 @@ html.js .nojs-only {
     linear-gradient(90deg, rgb(10 14 20 / 0.2), rgb(120 132 142 / 0.14) 35%, rgb(10 14 20 / 0.24));
   pointer-events: none;
 }
-.tube::before {
+.tube::before,
+.tube::after {
   content: '';
   position: absolute;
   inset: -4px -6px auto;
   height: 12px;
   border-radius: 6px;
   background: linear-gradient(90deg, #8d979e, #eef1f3 40%, #8d979e);
+}
+/* 下の口は、レールの丸い端と枕木が隠れる高さにする */
+.tube::after {
+  inset: auto -6px -6px;
+  height: 16px;
 }
 [data-lane='left'] > .tube {
   left: calc((var(--lane) - var(--tube)) / 2);
@@ -968,6 +975,13 @@ html:not(.js) .parts {
   --link: var(--ink);
 }
 
+/* 名前とメニューが 1 行に入らない幅では、名前を印だけにする */
+@media (max-width: 860px) {
+  .brand span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
 @media (max-width: 760px) {
   :root {
     --head: 54px;
@@ -983,10 +997,6 @@ html:not(.js) .parts {
   }
   .brand {
     margin-right: 2px;
-  }
-  .brand span {
-    position: absolute;
-    clip-path: inset(50%);
   }
   .brand svg {
     width: 30px;

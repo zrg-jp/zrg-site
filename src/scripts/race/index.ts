@@ -22,6 +22,7 @@ import { isCalm, isNight, need, recall, setNight, store } from '../env.ts';
 import { bend, emit, find, jolt, log, name, on, shape } from '../garage.ts';
 import { bell, buzz, clack, pluck, setRoll, stopRoll } from '../sound.ts';
 import { halt, run } from '../ticker.ts';
+import { createPipe } from './pipe.ts';
 import { createSvgView } from './svg-view.ts';
 import type { BallState, RaceView, ToolName } from './view.ts';
 
@@ -29,6 +30,7 @@ const root = need<HTMLElement>(document, '[data-race]');
 const stage = need<HTMLElement>(root, '[data-stage]');
 const canvas = need<HTMLCanvasElement>(root, 'canvas');
 const svg = need<SVGSVGElement>(root, '[data-svg-view]');
+const panel = need<HTMLElement>(root, '.race__panel');
 const go = need<HTMLButtonElement>(root, '[data-go]');
 const slow = need<HTMLInputElement>(root, '[data-slow]');
 const knobButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-knob]')];
@@ -43,6 +45,7 @@ const bestLine = need<HTMLElement>(root, '[data-best]');
 const calmNote = need<HTMLElement>(root, '[data-calm-note]');
 
 let view: RaceView = createSvgView(svg);
+const layPipe = createPipe(need<SVGSVGElement>(root, '[data-first]'));
 const straight = straightTrack();
 const straightRun = simulate(straight);
 const fastest = simulate(cycloidTrack()).time!;
@@ -58,6 +61,11 @@ let mineTrail: BallState[] = [];
 let straightTrail: BallState[] = [];
 let playing: ((dt: number) => boolean) | null = null;
 let touched = false;
+/** 球が鐘を抜けるのを待って、ゴールを知らせる予約 */
+let handover = 0;
+
+/** 傾けた名札（高さ 44px）どうしが触れない間隔 */
+const TAG_GAP = 54;
 
 const sec = (t: number) => t.toFixed(2);
 
@@ -82,11 +90,26 @@ function placeButtons() {
     b.setAttribute('aria-valuenow', String(Math.round(shape.knobs[i] * 100)));
     b.setAttribute('aria-valuetext', `高さ ${Math.round(shape.knobs[i] * 100)} センチ`);
   });
-  for (const b of toolButtons) {
-    const p = view.toolAt(b.dataset.tool as ToolName);
-    b.style.setProperty('--x', `${p.left.toFixed(1)}px`);
-    b.style.setProperty('--y', `${p.top.toFixed(1)}px`);
-  }
+  const box = stage.getBoundingClientRect();
+  const mouth = view.outlet();
+  layPipe({ left: box.left + mouth.left, top: box.top + mouth.top }, panel.getBoundingClientRect().top);
+  placeTags(box);
+}
+
+/** 名札は道具の脇が基本。模型が小さい時も、名札どうし・左端のつまみと重ならず、画面の外へも出ないように寄せる */
+function placeTags(box: DOMRect) {
+  const tags = toolButtons
+    .map((b) => ({ b, half: b.offsetWidth / 2, ...view.toolAt(b.dataset.tool as ToolName) }))
+    .sort((p, q) => p.top - q.top);
+  if (!tags.length) return;
+  const middle = tags.reduce((sum, t) => sum + t.top, 0) / tags.length;
+  const gap = Math.max((tags[tags.length - 1].top - tags[0].top) / Math.max(tags.length - 1, 1), TAG_GAP);
+  const knob = view.project(KNOB_X[0], shape.knobs[0]).left;
+  tags.forEach(({ b, half, left }, i) => {
+    const x = Math.max(Math.min(left, knob - half - 24), half + 8 - box.left);
+    b.style.setProperty('--x', `${x.toFixed(1)}px`);
+    b.style.setProperty('--y', `${(middle + (i - (tags.length - 1) / 2) * gap).toFixed(1)}px`);
+  });
 }
 
 function at(result: Run, t: number): BallState {
@@ -149,8 +172,8 @@ function finish() {
   }
   if (time !== null) {
     if (!isCalm()) view.leave();
-    // 球が筒へ飛び込む時間を待って、ページの球に引き継ぐ
-    setTimeout(() => emit('goal', null), isCalm() ? 0 : 380);
+    // 球が鐘を抜ける時間を待って、筒の口からページの球に引き継ぐ
+    handover = window.setTimeout(() => emit('goal', null), isCalm() ? 0 : 110);
   }
   showBest();
 }
@@ -167,6 +190,8 @@ function showBest() {
 /** explicit: 「転がす」を押した時。動きを減らす設定でも、この 1 回だけは球を転がして見せる（自動では転がさない） */
 function roll(explicit = false) {
   reset();
+  // 直前のゴールの知らせが残っていると、転がし始めた球と、筒から出る球が同時に見える
+  clearTimeout(handover);
   const mine = (mineRun = simulate(shape.track));
   const end = Math.max(straightRun.time!, mine.time ?? 3.2);
   emit('start', null);
@@ -420,7 +445,10 @@ showBest();
 calmNote.hidden = !isCalm();
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => (calmNote.hidden = !e.matches));
 root.dataset.ready = 'svg';
-new ResizeObserver(placeButtons).observe(stage);
+// 結果の文で操作パネルの高さが変わると筒の長さも変わるので、レース全体の大きさも見る
+const sized = new ResizeObserver(placeButtons);
+sized.observe(stage);
+sized.observe(root);
 
 /** 見えている間に 1 度だけ自動で転がす。よそで形を変えて戻って来た時も転がす */
 function rollWhenSeen() {
