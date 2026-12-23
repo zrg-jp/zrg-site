@@ -36,16 +36,16 @@ update();
 const answers: Record<string, () => string> = {
   where: () =>
     percent() >= 99
-      ? '箱に着いています。上へ戻ると、球も箱から出てきます。'
-      : `「${journey.zone}」の所にいます。箱までの道のりは、あと ${100 - percent()}% です。`,
+      ? '箱に着いています。上へ戻ると球も箱から出てきます。'
+      : `「${journey.zone}」のところにいます。箱までの道のりはあと ${100 - percent()}% です。`,
   next: () => {
     const rest = detours.filter((d) => !isFound(d.id));
     const open = rest.filter((d) => !('secret' in d)).slice(0, 2);
-    if (!rest.length) return '全部まわり終わっています。残っている所はありません。';
-    if (!open.length) return `残りは 1 個です。書いていない仕掛けなので、ここでは答えられません。`;
-    return `まだなのは、${open.map((d) => `「${d.todo}」`).join('と')}${rest.length > open.length ? 'など' : 'の'}、${rest.length} 個です。いままでに ${foundCount()} 個まわりました。`;
+    if (!rest.length) return '全部まわり終わっています。残っているところはありません。';
+    if (!open.length) return `残りは 1 個です。書いていない仕掛けなのでここでは答えられません。`;
+    return `まだなのは${open.map((d) => `「${d.todo}」`).join('と')}${rest.length > open.length ? 'など' : 'の'} ${rest.length} 個です。いままでに ${foundCount()} 個まわりました。`;
   },
-  straight: () => 'ここではツールを使えないので、レールには触れません。赤いつまみは、あなたの手で動かしてください。',
+  straight: () => 'ここではツールを使えないのでレールには触れません。赤いつまみは手で動かしてください。',
 };
 
 let typing = 0;

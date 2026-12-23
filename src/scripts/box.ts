@@ -248,7 +248,7 @@ export function setupBoxes() {
     const d = detourById(id)!;
     const n = foundCount();
     const all = n === detours.length;
-    say(all ? `寄り道 ${n} / ${detours.length}。全部見つけたので、球が金色になりました。` : `寄り道 ${n} / ${detours.length}：${d.done}`, all);
+    say(all ? `寄り道 ${n} / ${detours.length}：全部見つけたので球が金色になりました` : `寄り道 ${n} / ${detours.length}：${d.done}`, all);
     const gen = generation;
     const drop = () => {
       // 飛んでいる間に記録が消えたり書き換わったりしたら、古い数は入れない

@@ -157,14 +157,14 @@ page.addEventListener('change', async () => {
     if (!ok) {
       // 取得できなかった時は、元の状態へ戻して知らせる
       page.checked = false;
-      pageSay.textContent = '簡体字の字形を取得できませんでした。日本語の字形のままです。';
+      pageSay.textContent = '簡体字の字形を取得できませんでした（日本語の字形のままです）';
       log('簡体字の字形を取得できなかった');
       return;
     }
   }
   document.documentElement.toggleAttribute('data-sc', next);
   clack(0.5);
-  log(next ? 'ページの漢字を、簡体字の字形にした' : 'ページの漢字を、日本語の字形に戻した');
+  log(next ? 'ページの漢字を簡体字の字形にした' : 'ページの漢字を日本語の字形に戻した');
   used();
 });
 

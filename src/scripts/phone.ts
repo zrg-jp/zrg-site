@@ -15,8 +15,8 @@ const keyboard = need<HTMLElement>(root, '.phone__keys');
 const behind = [need<HTMLElement>(root, '.phone__main'), need<HTMLElement>(root, '.phone__right'), composer, keyboard];
 const plugin = need<HTMLInputElement>(root, '[data-plugin-switch]');
 const say = need<HTMLElement>(root, '[data-phone-say]');
-const GUIDE = '入力欄をタップ。オンとオフで比べよう';
-const OVER = '3 列のまま縮まないので画面の右へはみ出しました — 入力欄を押すと勝手に拡大されて隠れます';
+const GUIDE = '入力欄を押すとオンとオフを比べられます';
+const OVER = '3 列のまま右へはみ出し、入力欄を押すと拡大されて隠れます';
 let open = false;
 let keys = false;
 
@@ -52,7 +52,7 @@ const setOpen = (next: boolean, announce = true) => {
   side.inert = plugin.checked && !open;
   for (const el of behind) el.inert = open;
   fab.toggleAttribute('data-fresh', false);
-  if (announce) say.textContent = open ? '暗い部分か Esc で閉じます。' : '左上のボタンを押すと、サイドバーが開きます。';
+  if (announce) say.textContent = open ? '暗い部分か Esc で閉じます' : '左上のボタンを押すとサイドバーが開きます';
 };
 const setKeys = (next: boolean, announce = true) => {
   keys = next;
@@ -62,8 +62,8 @@ const setKeys = (next: boolean, announce = true) => {
   if (!announce) return;
   say.textContent = keys
     ? plugin.checked
-      ? '入力欄が、キーボードの上まで持ち上がりました。'
-      : '画面が勝手に拡大されて、入力欄がキーボードの下に隠れました。'
+      ? '入力欄がキーボードの上まで持ち上がりました'
+      : '画面が勝手に拡大されて入力欄がキーボードの下に隠れました'
     : plugin.checked
       ? GUIDE
       : OVER;
@@ -89,7 +89,7 @@ plugin.addEventListener('change', () => {
   setKeys(false, false);
   setOpen(false);
   say.textContent = plugin.checked ? GUIDE : OVER;
-  log(plugin.checked ? 'スマホの見本に、プラグインを入れた' : 'スマホの見本から、プラグインを外した');
+  log(plugin.checked ? 'スマホの見本にプラグインを入れた' : 'スマホの見本からプラグインを外した');
   shake();
   used();
 });

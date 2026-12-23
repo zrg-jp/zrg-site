@@ -58,7 +58,7 @@ const spill = () => {
   find('box');
   if (isCalm()) {
     need<HTMLElement>(document, '[data-spill-note]').textContent =
-      '動きを減らす設定になっているので、球は箱にしまっておきました。';
+      '動きを減らす設定のため球は箱にしまっておきました';
   } else void import('./balls.ts').then((m) => m.spill());
 };
 let typed = '';

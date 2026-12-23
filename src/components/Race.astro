@@ -20,9 +20,9 @@ const icon = (name: keyof typeof presets) => {
   );
 };
 const tools = [
-  { id: 'spanner', label: 'ゆるめる', hint: 'スパナ。レールが勝手な形になる' },
-  { id: 'driver', label: '締める', hint: 'ドライバー。つまみを 1 つ調整して、少し早くする' },
-  { id: 'tape', label: '形を残す', hint: 'テープ。いまの形を壁に貼って、次の形と比べる' },
+  { id: 'spanner', label: 'ゆるめる', hint: 'スパナ：レールが勝手な形になります' },
+  { id: 'driver', label: '締める', hint: 'ドライバー：つまみを 1 つ調整してタイムを少し縮めます' },
+  { id: 'tape', label: '形を残す', hint: 'テープ：いまの形を壁に残して次の形と比べます' },
 ];
 const first = presets.zigzag;
 ---
@@ -31,14 +31,14 @@ const first = presets.zigzag;
   <canvas class="race__canvas" aria-hidden="true"></canvas>
   <div class="race__head" data-head>
     <Letters tag="h1" id="hero-title" lines={['寄り道から', 'おもしろいものを']} straight={['たまには', 'まっすぐも']} amp={0.34} />
-    <p>調べる・つくる・試す<span class="js-only"><br />赤いつまみを上下に。<br />ページごと曲がります</span></p>
+    <p>調べる・つくる・試す<span class="js-only"><br />赤いつまみを上下に動かすと<br />ページごと曲がります</span></p>
   </div>
   <div class="race__stage" data-stage>
     <svg
       data-svg-view
       viewBox={`${VIEW.left} ${VIEW.top} ${VIEW.width} ${VIEW.height}`}
       role="img"
-      aria-label="左上から右下へ、まっすぐな白いレールと、曲げられる青いレールが並んでいる"
+      aria-label="左上から右下へまっすぐな白いレールと曲げられる青いレールが並んでいる"
     >
       <path class="s-ghost" data-svg="ghost"></path>
       <path class="s-straight-under" d={trackPath(straightTrack())} transform="translate(0 4)"></path>
@@ -100,11 +100,11 @@ const first = presets.zigzag;
       <div><dt>まっすぐ</dt><dd><span data-clock="straight">0.00</span> <i>秒</i></dd></div>
     </dl>
     <div class="race__say">
-      <p data-verdict role="status">球が転がると、勝ち負けがここに出ます</p>
+      <p data-verdict role="status">球が転がると勝ち負けがここに出ます</p>
       <p data-best class="race__best"></p>
     </div>
     <label class="check"><input type="checkbox" data-slow /> ¼ の速さで見る</label>
-    <noscript><p>JavaScript を有効にすると、レールを曲げて球を転がせます。</p></noscript>
+    <noscript><p>JavaScript を有効にするとレールを曲げて球を転がせます</p></noscript>
   </div>
 </section>
 
