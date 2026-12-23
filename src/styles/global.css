@@ -41,6 +41,8 @@
   --head: 60px;
   --ball: 34px;
   --tube: 44px;
+  /* 筒の下端からレールまで。球 1 個ぶんが通る（lib/chute.ts の PIPE_GAP と同じ） */
+  --pipe-gap: 54px;
   /* 球が落ちる筒の通り道 */
   --lane: max(52px, var(--gutter));
   --edge: clamp(120px, 13vw, 190px);
@@ -658,7 +660,8 @@ html.js .nojs-only {
 /* 透明な筒。球はこの中を落ちて、次の境目へ出る。下の口は、次の境目のレールの始まり（lib/curve.ts の EDGE_TOP）に載せる */
 .tube {
   position: absolute;
-  z-index: 1;
+  /* 球（z-index: 5）より手前。クリックは通す */
+  z-index: 6;
   top: calc(var(--edge) * 0.72);
   bottom: calc(var(--edge) * -0.1);
   width: var(--tube);

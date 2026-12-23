@@ -75,6 +75,43 @@ test('読み進めるほど、球は道の先へ進む。区画が近すぎて�
   }
 });
 
+test('最後のレールの高さが end に近くても、末尾の区間まで end 以内に収まり、end で箱へ着く', () => {
+  // 最後のレールの下端 + pad が、ページの終わり（end）を超える形
+  for (const end of [310, 330, 400, 500]) {
+    const a = edge(100, false);
+    const b = edge(200, true);
+    const box = [b.points[10], { x: 1100, y: b.points[10].y + 24 }, { x: 1200, y: b.points[10].y + 40 }];
+    const route = new Route([a, { kind: 'drop', points: [a.points[10], b.points[0]] }, b, { kind: 'drop', points: box }], 140, end);
+    for (const s of route.spans) assert.ok(s.to <= end + 1e-9 && s.from <= s.to, `end ${end}`);
+    assert.equal(route.to, end);
+    // ページの一番下で読める高さ（end 以下）でも、箱の口まで着く
+    const last = route.at(end);
+    assert.deepEqual([last.x, last.y], [1200, b.points[10].y + 40], `end ${end}`);
+    assert.equal(last.leg, route.spans.length - 1);
+    // 最後のレールは、末尾の区間の前に走り切る
+    const rail = route.spans[route.spans.length - 2];
+    assert.ok(route.at(rail.to).leg >= route.spans.length - 2);
+  }
+});
+
+test('end が最後のレールの始まりより上にある極端な場合も、全区間が end 以内に収まり、end で箱へ着く', () => {
+  for (const end of [250, 150, 60, 10]) {
+    const a = edge(100, false);
+    const b = edge(200, true);
+    const box = [b.points[10], { x: 1200, y: b.points[10].y + 40 }];
+    const route = new Route([a, { kind: 'drop', points: [a.points[10], b.points[0]] }, b, { kind: 'drop', points: box }], 140, end);
+    let last = -Infinity;
+    for (const s of route.spans) {
+      assert.ok(s.from <= s.to && s.to <= end + 1e-9 && s.from >= last - 1e-9, `end ${end}`);
+      last = s.to;
+    }
+    const p = route.at(end);
+    assert.equal(p.leg, route.spans.length - 1);
+    assert.deepEqual([p.x, p.y], [1200, b.points[10].y + 40], `end ${end}`);
+    for (let q = route.from; q <= end; q += 7) assert.ok(Number.isFinite(route.at(q).x), `end ${end} q ${q}`);
+  }
+});
+
 test('球の位置が、区間のつなぎ目で跳ばない', () => {
   const route = new Route(legs(700), 140);
   let before = route.at(route.from);
