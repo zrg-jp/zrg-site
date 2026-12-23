@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# 既定は読み取りだけ。書き込みが要る job だけが個別に権限を足す。
+permissions:
+  contents: read
+
+# 同じ PR（または同じ ref）の古い実行は、新しい push が来たら止める。
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CF_SEND_TELEMETRY: "false"
+
+jobs:
+  # すべての PR と main への push で動かす検証。Secrets は使わない（フォークの PR でも動く）。
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24 # package.json の engines（>=22.23.4）を満たす
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      # 配信物（Worker スクリプトなしの静的アセットだけ）をまとめられるか確かめる。
+      - name: cf build
+        run: npx cf build
+      - name: Assets-only を確かめる
+        run: |
+          dir=.cloudflare/output/v1/workers/default
+          extra=$(find "$dir" -mindepth 1 -maxdepth 1 ! -name assets ! -name worker.config.json)
+          if [ -n "$extra" ] || ! jq -e '.assets != null and .entrypoint == null' "$dir/worker.config.json" >/dev/null; then
+            echo "::error::Worker スクリプトが入っています。静的アセットだけの配信を保ってください（ADR-20261223-0446）"
+            echo "$extra"
+            exit 1
+          fi
+
+  # 同じリポジトリのブランチからの PR だけ、Cloudflare Workers の Preview を作って URL を PR に書く。
+  # pull_request_target は使わない。フォークからの PR には Secrets が渡らず、この job は動かない。
+  preview:
+    needs: verify
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # Secrets の有無だけを調べる。値は出力にも後続の step にも渡さない。
+      - id: gate
+        name: Cloudflare の Secrets を確かめる
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CLOUDFLARE_API_TOKEN と CLOUDFLARE_ACCOUNT_ID が未設定のため、Preview の発行を省きました（docs/ci-preview.md）"
+          fi
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      # 依存の取得（install script を含む）には Cloudflare の資格情報を渡さない。
+      - if: steps.gate.outputs.enabled == 'true'
+        run: npm ci
+      - id: deploy
+        if: steps.gate.outputs.enabled == 'true'
+        name: Preview を作る・更新する
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_NAME: pr-${{ github.event.pull_request.number }}
+        run: |
+          # cf previews deploy は build も内包する（--prebuilt なしなら isPreview=true で build してから上げる）。
+          # 結果の JSON は標準出力、進行表示とエラーは標準エラーに出る。cf に JSON を選ぶフラグはない。
+          npx cf previews deploy --preview-name "$PREVIEW_NAME" > "$RUNNER_TEMP/preview.json"
+          # 生の JSON はログに出さず、形を確かめて URL だけを取り出す。
+          if ! jq -e . "$RUNNER_TEMP/preview.json" >/dev/null; then
+            echo "::error::cf previews deploy の出力が JSON として読めません"
+            exit 1
+          fi
+          url_of='[.[]? | if type == "string" then . else (.url // empty) end][0] // empty'
+          preview_url=$(jq -r ".preview_urls | $url_of" "$RUNNER_TEMP/preview.json")
+          deployment_url=$(jq -r ".deployment_urls | $url_of" "$RUNNER_TEMP/preview.json")
+          echo "Preview: ${preview_url:-（URL なし）}"
+          echo "Deployment: ${deployment_url:-（URL なし）}"
+          {
+            echo "preview_url=$preview_url"
+            echo "deployment_url=$deployment_url"
+          } >> "$GITHUB_OUTPUT"
+      - if: steps.gate.outputs.enabled == 'true'
+        name: PR にコメントする（既存のコメントを更新）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PREVIEW_URL: ${{ steps.deploy.outputs.preview_url }}
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment_url }}
+        run: |
+          marker='<!-- zrg-site-preview -->'
+          {
+            echo "$marker"
+            echo "### Preview"
+            echo
+            if [ -n "$PREVIEW_URL" ]; then
+              echo "- 最新: $PREVIEW_URL"
+              if [ -n "$DEPLOYMENT_URL" ]; then
+                echo "- この push（\`${HEAD_SHA:0:7}\`）: $DEPLOYMENT_URL"
+              fi
+            else
+              echo "Preview は作りましたが、URL が返りませんでした。workers.dev の Preview URL が無効かもしれません（docs/ci-preview.md の手順 3）。"
+            fi
+          } > "$RUNNER_TEMP/comment.md"
+          comment_id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | awk 'NR == 1 { print }')
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$comment_id" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          fi
