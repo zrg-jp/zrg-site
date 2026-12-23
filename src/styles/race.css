@@ -2,7 +2,9 @@
 .race {
   position: relative;
   isolation: isolate;
-  overflow: clip;
+  /* 下へは、筒の先だけが次の境目のレールまで出る */
+  z-index: 1;
+  overflow-x: clip;
   display: grid;
   grid-template: 'head' auto 'stage' minmax(0, 1fr) 'panel' auto / minmax(0, 1fr);
   /* 次の区画のレールと、そこで待つ球が少し見える高さ */
@@ -51,7 +53,8 @@
   grid-area: stage;
   position: relative;
   /* 下に余白を取り、下限 6 cm のつまみの矢印が操作パネルに掛からないようにする */
-  margin: 24px calc(var(--gutter) * 0.6) 68px;
+  /* 右は、鐘から出た筒が曲がって落ちる幅を空ける */
+  margin: 24px calc(var(--lane) / 2 + 56px) 68px calc(var(--gutter) * 0.6);
 }
 .race__stage > svg {
   width: 100%;
@@ -238,18 +241,51 @@ html:not(.js) .race__panel > :not(noscript) {
   background: var(--c-paper);
   color: var(--ink);
 }
-/* 天井から最初の境目まで 1 本で通す。途中で切れて宙に浮かないよう、上端はヘッダーの下に付ける */
-.race > .tube {
+/* 鐘から最初のレールまでの筒。枠の右端を落ちる線、下端をレールの入口（lib/curve.ts の EDGE_TOP）に合わせ、形は race/pipe.ts が決める */
+.race__pipe {
+  position: absolute;
+  z-index: 1;
   top: 0;
-  bottom: 0;
-  right: calc((var(--lane) - var(--tube)) / 2);
-  border-radius: 0;
+  left: 0;
+  width: calc(100% - var(--lane) / 2);
+  height: calc(100% + var(--edge) * 0.1);
+  overflow: visible;
+  fill: none;
+  stroke-width: var(--tube);
+  stroke-linejoin: round;
+  pointer-events: none;
 }
-.race > .tube::before {
+html:not(.js) .race__pipe {
   display: none;
 }
-html:not(.js) .race > .tube {
-  display: none;
+.pipe__shadow {
+  stroke: var(--shade);
+  translate: 10px 20px;
+  opacity: 0.6;
+  filter: blur(5px);
+}
+.pipe__glass {
+  stroke: rgb(70 80 92 / 0.16);
+}
+.pipe__dim {
+  stroke: rgb(10 14 20 / 0.08);
+  stroke-width: 8px;
+}
+.pipe__ring {
+  stroke: rgb(255 255 255 / 0.55);
+}
+.pipe__shine {
+  stroke: rgb(255 255 255 / 0.5);
+  stroke-width: 3px;
+  stroke-linecap: round;
+}
+.pipe__wall {
+  stroke: rgb(255 255 255 / 0.5);
+  stroke-width: 2px;
+}
+.pipe__cap {
+  fill: url('#pipe-cap');
+  stroke: none;
 }
 .race__go {
   grid-row: span 2;
@@ -450,7 +486,7 @@ html:not(.js) .race > .tube {
   }
   .race__stage {
     /* 上限まで上げたつまみの矢印が、見出し・副文に掛からない余白 */
-    margin: 20px 8px 0;
+    margin: 20px calc(var(--lane) / 2 + 26px) 0 8px;
   }
   .race__knob {
     left: -26px;

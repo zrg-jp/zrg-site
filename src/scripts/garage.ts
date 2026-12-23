@@ -1,5 +1,6 @@
 // ADR-20261223-1216
 // ページ全体で共有する状態。仕掛けどうしは直接呼び合わず、ここを通してつながる。
+import type { Chute } from '../lib/chute.ts';
 import { detourById, detours, type DetourId } from '../lib/detours.ts';
 import { letters } from '../lib/phrase.ts';
 import { detour, KNOB_X, MAX_Y, MIN_Y, presets, trackFromKnobs, type Track } from '../lib/track.ts';
@@ -21,6 +22,8 @@ interface Events {
   /** レースが始まった・球がゴールした */
   start: null;
   goal: null;
+  /** ゴールの筒を敷き直した。chute が新しい形になっている */
+  pipe: null;
   log: string;
   /** 球が箱までの道のりを進んだ（%） */
   move: number;
@@ -169,6 +172,9 @@ export function forget() {
   persist();
   document.dispatchEvent(new CustomEvent('zrg:refill'));
 }
+
+/** ゴールの鐘から最初のレールまでの筒。レースが形を決め、球がその中を通る。座標はページの左上からの px */
+export const chute: Chute = { points: [], fall: 0 };
 
 /** 球の道中。どの区画にいて、どこまで来たか（0〜1） */
 export const journey = { zone: '出発台', progress: 0 };
