@@ -23,6 +23,13 @@ export const links = {
 
 export type BenchName = 'orrery' | 'phone' | 'btw' | 'glyphs';
 
+/** 本体の変化で役割が変わった作品に添える、バッジと一言 */
+export interface WorkStatus {
+  kind: 'archived' | 'merged';
+  label: string;
+  note: string;
+}
+
 export interface Work {
   name: string;
   bench: BenchName;
@@ -30,6 +37,7 @@ export interface Work {
   lead: string;
   body: string;
   features: string[];
+  status?: WorkStatus;
   needs: string;
   languages: string;
   license: string;
@@ -55,13 +63,18 @@ export const works: Work[] = [
   {
     name: 'dsh-mobile-ui',
     bench: 'phone',
-    lead: 'DSH Web をスマホでも快適に',
-    body: '本体を再ビルドせずに足せるローカルプラグインです。安定した data 属性と公開サービスだけに頼るので、本体側が変わって合わなくなったときは、元の表示に戻ります。',
+    lead: 'DSH Web のスマホ表示を、本体の標準対応から補う',
+    body: '本体を再ビルドせずに足せるローカルプラグインです。いまは本体にない部分の補完に絞っています。安定した data 属性と公開サービスだけに頼るので、本体側が変わって合わなくなったときは、元の表示に戻ります。',
     features: [
-      'スマホ幅ではサイドバーを引き出し式にして、横はみ出しをなくす',
-      'サイドバーはボタンで開き、背景タップか Esc で閉じる',
-      'iOS で入力欄がキーボードに隠れる問題と、勝手に拡大される問題を補正する',
+      'iOS のキーボードが開いても、入力欄が隠れないように画面を追従させる',
+      'ノッチやホームバー（safe-area）に内容が潜り込まないよう、余白と表示領域を整える',
+      'スワイプ操作と、ターミナルのタッチ操作を補う',
     ],
+    status: {
+      kind: 'merged',
+      label: '一部は本体に取り込み済み',
+      note: 'スマホ幅のドロワーと 16px の入力欄は、DSH 0.2.2 以降の本体が標準で備えています。この見本では、スマホ向けの工夫がある画面とない画面を、オンとオフで見比べられます。DSH 0.3.0-rc.4 での動作は実機で確認中です。',
+    },
     needs: 'DeepSeek Harness（DSH）の Web 版',
     languages: 'JavaScript',
     license: 'MIT',
@@ -85,12 +98,17 @@ export const works: Work[] = [
   {
     name: 'dsh-font-ja',
     bench: 'glyphs',
-    lead: 'DSH Web の漢字を日本語フォントに',
-    body: 'DSH Web の画面とコードのフォント指定で、ヒラギノなどの日本語フォントを中国語フォントより前に置くローカルプラグインです。',
+    lead: 'DSH Web の漢字を日本語フォントにしていたプラグイン',
+    body: 'DSH Web の画面とコードのフォント指定で、ヒラギノなどの日本語フォントを中国語フォントより前に置くローカルプラグインでした。',
     features: [
-      '画面用とコード用、両方のフォント指定を上書きする',
-      '入れたあとはページを読み直すだけで反映される',
+      '画面用とコード用、両方のフォント指定を上書きしていた',
+      '入れたあとはページを読み直すだけで反映された',
     ],
+    status: {
+      kind: 'archived',
+      label: 'アーカイブ扱い',
+      note: 'DSH 0.2.1 以降は、本体の「設定 → 一般 → フォント」でヒラギノなどの日本語フォントを選べるので、このプラグインは役目を終えました。この見本は、漢字の字形が変わる理由を確かめる展示として残しています。',
+    },
     needs: 'DeepSeek Harness（DSH）の Web 版',
     languages: 'JavaScript',
     license: 'MIT',
