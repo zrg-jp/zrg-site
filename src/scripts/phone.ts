@@ -1,4 +1,5 @@
 // dsh-mobile-ui の見本。引き出し式のサイドバー、横はみ出し、キーボードの補正を再現する。
+// ドロワーと 16px 入力は DSH 本体にも入ったので、オフは「スマホ向けの工夫がない画面」の再現として残す。
 import { isCalm, isFine, need } from './env.ts';
 import { find, foundList, log, on } from './garage.ts';
 import { buzz, clack } from './sound.ts';
