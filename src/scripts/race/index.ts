@@ -40,6 +40,7 @@ const clocks = {
 };
 const verdict = need<HTMLElement>(root, '[data-verdict]');
 const bestLine = need<HTMLElement>(root, '[data-best]');
+const calmNote = need<HTMLElement>(root, '[data-calm-note]');
 
 let view: RaceView = createSvgView(svg);
 const straight = straightTrack();
@@ -163,13 +164,14 @@ function showBest() {
       : `自己ベスト ${best.toFixed(3)} 秒（理論上の最速は ${fastest.toFixed(3)} 秒です）`;
 }
 
-function roll() {
+/** explicit: 「転がす」を押した時。動きを減らす設定でも、この 1 回だけは球を転がして見せる（自動では転がさない） */
+function roll(explicit = false) {
   reset();
   const mine = (mineRun = simulate(shape.track));
   const end = Math.max(straightRun.time!, mine.time ?? 3.2);
   emit('start', null);
 
-  if (isCalm()) {
+  if (isCalm() && !explicit) {
     // 動かさずに、0.1 秒ごとの位置を並べた 1 枚で見せる
     mineBall = at(mine, end);
     straightBall = at(straightRun, end);
@@ -301,7 +303,7 @@ for (const input of presetInputs) {
 }
 go.addEventListener('click', () => {
   clearTimeout(later);
-  roll();
+  roll(true);
 });
 
 // --- 壁の道具 ---
@@ -415,6 +417,8 @@ markPreset();
 placeButtons();
 draw();
 showBest();
+calmNote.hidden = !isCalm();
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => (calmNote.hidden = !e.matches));
 root.dataset.ready = 'svg';
 new ResizeObserver(placeButtons).observe(stage);
 
