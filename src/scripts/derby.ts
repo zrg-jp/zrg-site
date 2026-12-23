@@ -34,7 +34,7 @@ const step = () => {
 };
 need(root, '[data-derby-go]').addEventListener('click', () => {
   for (const r of rows) delete r.dataset.done;
-  log('記事の中で、5 本のレールを同時に転がした');
+  log('記事の中で 5 本のレールを同時に転がした');
   if (isCalm()) {
     runs.forEach((_, i) => place(i, 9));
     return;

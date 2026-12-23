@@ -139,7 +139,7 @@ export function start(root: HTMLElement) {
   /** 節はまっすぐなので、カーブを測ると計算より少し短く出る。その差も隠さずに言う */
   function tellMeasure() {
     const { path, gap } = lengths();
-    note.textContent = `青いレールは、折れ尺で測ると直線の ${(path / gap).toFixed(2)} 倍、レースの計算では ${shape.detour.toFixed(2)} 倍です。節がまっすぐなぶん、カーブで少し短く出ます。`;
+    note.textContent = `青いレールは折れ尺で測ると直線の ${(path / gap).toFixed(2)} 倍、レースの計算では ${shape.detour.toFixed(2)} 倍です（節がまっすぐなぶんカーブで少し短く出ます）`;
   }
 
   /** 節の長さを守る。両端から交互に少しずつ直すと、曲がりが自然に伝わる */
@@ -411,8 +411,8 @@ export function start(root: HTMLElement) {
     asleep = false;
     measureButton.textContent = measuring ? '元の形に戻す' : 'レールを測る';
     note.textContent = measuring
-      ? 'いまの青いレールに載せています。'
-      : '書いた言葉はこのページのどこかに紛れ込む';
+      ? 'いまの青いレールに載せています'
+      : '書いた言葉はこのページのどこかに紛れ込みます';
     rebuild(false);
     find('ruler');
     if (measuring) log(`折れ尺でレールを測った（${shape.detour.toFixed(2)} 倍）`);

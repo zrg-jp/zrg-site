@@ -277,7 +277,7 @@ async function raceKeys(t) {
   const stuckKnobs = await knobs();
   t.ok('左の 2 つを 150 cm にすると、どちらも End の高さ', stuckKnobs.startsWith('150,150'), stuckKnobs);
   await page.locator('[data-tool="driver"]').click();
-  await t.until(() => /複数のつまみ|秒縮みました|これがいちばん早い|ゴールに届くように/.test(document.querySelector('[data-verdict]').textContent));
+  await t.until(() => /複数のつまみ|秒縮みました|これがいちばん速い|ゴールに届くように/.test(document.querySelector('[data-verdict]').textContent));
   const driverSays = await t.text('[data-verdict]');
   t.ok('全候補が届かない時は、複数箇所の調整が必要と案内する', /複数のつまみを調整する必要があります/.test(driverSays), driverSays);
   t.ok('その時、つまみは動かず、NaN も出ない', (await knobs()) === stuckKnobs && !/NaN|0 cm/.test(driverSays));
@@ -309,10 +309,10 @@ async function tools(t, touch) {
   await t.until(() => /勝手な形/.test(document.querySelector('[data-verdict]').textContent));
   t.ok('ゆるめるとレールの形が変わる', (await value()) !== before);
   await t.until(() => /着きました|遅れました/.test(document.querySelector('[data-verdict]').textContent), null, 25000);
-  t.ok('残した形との差も出る', /壁に残した形より/.test(await t.text('[data-verdict]')), await t.text('[data-verdict]'));
+  t.ok('残した形との差も出る', /壁に残した形(?:より|と同じ速さ)/.test(await t.text('[data-verdict]')), await t.text('[data-verdict]'));
   await t.shot('tools');
   await page.locator('[data-tool="driver"]').click();
-  await t.until(() => /秒縮みました|これがいちばん早い/.test(document.querySelector('[data-verdict]').textContent));
+  await t.until(() => /秒縮みました|これがいちばん速い/.test(document.querySelector('[data-verdict]').textContent));
   t.ok('締めると、何番目を何 cm 動かして何秒縮んだかが出る', true, await t.text('[data-verdict]'));
   t.ok('寄り道「道具」が記録され、部品箱の数が増える', (await t.found()).includes('tool'));
   await t.until(() => Number(document.querySelector('[data-count]').textContent) >= 1);
@@ -358,8 +358,8 @@ async function journey(t, touch) {
   await t.until(() => document.querySelector('.edge__hint')?.hasAttribute('data-on'));
   const hint = await page.locator('.edge__hint').boundingBox();
   t.ok(
-    '最初の境目に「ここの赤丸はタップで曲がる」が出て、画面に収まる',
-    /ここの赤丸はタップで曲がる/.test(await t.text('.edge__hint')) && hint.x >= 0 && hint.x + hint.width <= page.viewportSize().width,
+    '最初の境目に「ここの赤丸でも曲げられます」が出て、画面に収まる',
+    /ここの赤丸でも曲げられます/.test(await t.text('.edge__hint')) && hint.x >= 0 && hint.x + hint.width <= page.viewportSize().width,
     JSON.stringify(hint),
   );
   // 赤丸 4 個（半径 13px まで）と案内が重ならない
@@ -542,7 +542,7 @@ async function ruler(t, touch) {
     const first = document.querySelector('.gears ul').getBoundingClientRect();
     return { below: note.top >= svg.bottom - 1, before: note.bottom <= first.top + 1 };
   });
-  t.ok('「歯車をひと押し。下の模型も回ります」が、歯車のすぐ下・説明の前にある', order.below && order.before, JSON.stringify(order));
+  t.ok('「歯車をひと押しすると下の模型も回ります」が、歯車のすぐ下・説明の前にある', order.below && order.before, JSON.stringify(order));
   const before = await turns();
   await page.locator('[data-gear-push]').focus();
   await page.keyboard.press('Enter');
@@ -698,7 +698,7 @@ async function plugins(t) {
   const isOpen = () => phone.evaluate((e) => e.hasAttribute('data-open'));
   const isKeys = () => phone.evaluate((e) => e.hasAttribute('data-keys'));
   const isZoom = () => phone.evaluate((e) => e.hasAttribute('data-zoom'));
-  t.ok('見本の上の案内は短く、1 文にまとまっている', (await t.text('[data-phone-say]')) === '入力欄をタップ。オンとオフで比べよう' && /見本です。左上を押すと/.test(await t.text('.phone-bench__note')));
+  t.ok('見本の上の案内は短く、1 文にまとまっている', (await t.text('[data-phone-say]')) === '入力欄を押すとオンとオフを比べられます' && /見本です。左上を押すと/.test(await t.text('.phone-bench__note')));
   const screen = await page.locator('[data-screen]').boundingBox();
   await page.locator('[data-screen]').click({ position: { x: screen.width / 2, y: 280 } });
   await page.waitForTimeout(200);
@@ -781,7 +781,7 @@ async function plugins(t) {
   await page.locator('[data-ask="where"]').click();
   await done();
   await page.waitForTimeout(300);
-  t.ok('球の場所を答える', /「dsh-btw-local」の所にいます/.test(await t.text('[data-answer]')), await t.text('[data-answer]'));
+  t.ok('球の場所を答える', /「dsh-btw-local」のところにいます/.test(await t.text('[data-answer]')), await t.text('[data-answer]'));
   await page.locator('[data-ask="next"]').click();
   await t.until(() => /個まわりました。$/.test(document.querySelector('[data-answer]').textContent));
   t.ok('まだの寄り道を答える', /「レールを曲げる」/.test(await t.text('[data-answer]')), await t.text('[data-answer]'));
@@ -1192,7 +1192,7 @@ async function pages(t, touch) {
   // 404
   const missing = await page.goto(`${BASE}/no-such-page`);
   t.ok('無いページは 404 を返し、案内が出る', missing.status() === 404 && (await page.locator('.lost__ways a').count()) === 2);
-  t.ok('常設の「404　ページが見つかりません」が小さく置かれ、見出しは外れている', /404.*ページが見つかりません/.test(await t.text('.lost__code')) && (await page.locator('h1').getAttribute('aria-label')) === 'レールが外れてます');
+  t.ok('常設の「404　ページが見つかりません」が小さく置かれ、見出しは外れている', /404.*ページが見つかりません/.test(await t.text('.lost__code')) && (await page.locator('h1').getAttribute('aria-label')) === 'レールが外れている');
   await t.noOverflow('404');
   await page.waitForTimeout(400);
   await t.shot('404');
@@ -1723,7 +1723,7 @@ async function noScript(t) {
     stops.add(await page.evaluate(() => document.activeElement.tagName));
   }
   t.ok('Tab で止まるのはリンクだけ', [...stops].every((tag) => ['A', 'BODY', 'HTML'].includes(tag)), [...stops].join());
-  t.ok('「その場で触れます」はスクリプトなしでは出さず、代わりの案内がある', /JavaScript をオンにすると、見本をその場で/.test(await page.locator('#work').innerText()) && !/— その場で触れます/.test(await page.locator('#work').innerText()));
+  t.ok('「その場で触れます」はスクリプトなしでは出さず、代わりの案内がある', /JavaScript を有効にすると見本にその場で/.test(await page.locator('#work').innerText()) && !/（その場で触れます）/.test(await page.locator('#work').innerText()));
   await t.shot('top');
   await page.screenshot({ path: `${SHOTS}/noscript-full.png`, fullPage: true });
 }

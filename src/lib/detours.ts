@@ -16,7 +16,7 @@ export interface Detour {
 
 export const detours = [
   { id: 'rail', todo: 'レールを曲げる', done: 'レールを曲げた', where: '/#race', color: '#e23b22' },
-  { id: 'straight', todo: 'レールをまっすぐにする', done: 'まっすぐにしてみた', where: '/#race', color: '#fbfcfc' },
+  { id: 'straight', todo: 'レールをまっすぐにする', done: 'レールをまっすぐにした', where: '/#race', color: '#fbfcfc' },
   { id: 'tool', todo: '壁の道具を使う', done: '壁の道具を使った', where: '/#race', color: '#3b7f78' },
   { id: 'shutter', todo: 'シャッターを下ろす', done: 'シャッターを下ろした', where: '/#race', color: '#8d979e' },
   { id: 'gear', todo: '歯車を回す', done: '歯車を回した', where: '/#gears', color: '#e2a63a' },

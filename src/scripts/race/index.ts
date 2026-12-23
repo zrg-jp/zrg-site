@@ -127,15 +127,18 @@ function finish() {
   clocks.mine.toggleAttribute('data-short', time === null);
   const rate = shape.detour.toFixed(2);
   if (time === null) {
-    verdict.textContent = '途中で勢いが足りなくなりました。出発点より高い山は越えられません。';
+    verdict.textContent = '出発点より高い山は越えられず途中で勢いが足りなくなりました';
   } else {
     const gap = Math.abs(base - time);
-    if (gap < 0.005) verdict.textContent = '直線と同じ速さです。赤いつまみを動かすと、レールもページもまた曲がります。';
-    else if (time < base) verdict.textContent = `直線の ${rate} 倍の道のりを走って、${sec(gap)} 秒早く着きました。`;
-    else verdict.textContent = `直線の ${rate} 倍の道のりで、${sec(gap)} 秒遅れました。`;
+    if (gap < 0.005) verdict.textContent = '直線と同じ速さです';
+    else if (time < base) verdict.textContent = `直線の ${rate} 倍の道のりを走って ${sec(gap)} 秒早く着きました`;
+    else verdict.textContent = `直線の ${rate} 倍の道のりで ${sec(gap)} 秒遅れました`;
     if (ghost?.time && ghost.track !== shape.track) {
       const d = ghost.time - time;
-      if (Math.abs(d) >= 0.005) verdict.textContent += `壁に残した形より ${sec(Math.abs(d))} 秒${d > 0 ? '早い' : '遅い'}です。`;
+      verdict.textContent +=
+        Math.abs(d) < 0.005
+          ? '（壁に残した形と同じ速さです）'
+          : `（壁に残した形より ${sec(Math.abs(d))} 秒${d > 0 ? '早い' : '遅い'}です）`;
     }
     if (touched && (!best || time < best)) {
       best = time;
@@ -156,8 +159,8 @@ function showBest() {
   const left = best - fastest;
   bestLine.textContent =
     left < 0.0125
-      ? `自己ベスト ${best.toFixed(3)} 秒。理論上の最速まで ${left.toFixed(3)} 秒、これ以上はほぼ縮みません。`
-      : `自己ベスト ${best.toFixed(3)} 秒。理論上の最速は ${fastest.toFixed(3)} 秒です。`;
+      ? `自己ベスト ${best.toFixed(3)} 秒（理論上の最速まであと ${left.toFixed(3)} 秒でほぼ縮みません）`
+      : `自己ベスト ${best.toFixed(3)} 秒（理論上の最速は ${fastest.toFixed(3)} 秒です）`;
 }
 
 function roll() {
@@ -177,7 +180,7 @@ function roll() {
     return;
   }
 
-  verdict.textContent = '転がっています。';
+  verdict.textContent = '転がっています';
   clack();
   const speed = slow.checked ? 0.25 : 1;
   let begin = 0;
@@ -228,7 +231,7 @@ function moved(i: number, y: number) {
   const next = Math.min(MAX_Y, Math.max(MIN_Y, y));
   if (pitch(next) !== pitch(shape.knobs[i])) pluck(pitch(next), 0.18);
   bend(shape.knobs.map((k, j) => (j === i ? next : k)));
-  verdict.textContent = `いまの道のりは、直線の ${shape.detour.toFixed(2)} 倍です。`;
+  verdict.textContent = `いまの道のりは直線の ${shape.detour.toFixed(2)} 倍です`;
 }
 
 // --- 操作 ---
@@ -292,7 +295,7 @@ for (const input of presetInputs) {
     bend(presets[input.value as PresetName]);
     curved();
     verdict.textContent =
-      input.value === 'straight' ? 'レールをまっすぐにしました。ページもまっすぐになります。' : 'レールの形を変えました。';
+      input.value === 'straight' ? 'レールもページもまっすぐになりました' : 'レールの形を変えました';
     rollSoon(isCalm() ? 0 : 620);
   });
 }
@@ -314,7 +317,7 @@ const tools: Record<ToolName, () => Promise<void>> = {
     await view.use('spanner', 1);
     touched = true;
     bend(next);
-    verdict.textContent = `ボルトをゆるめたら、レールが勝手な形になりました。直線の ${shape.detour.toFixed(2)} 倍です。`;
+    verdict.textContent = `ボルトをゆるめたら勝手な形になりました（直線の ${shape.detour.toFixed(2)} 倍です）`;
     log('スパナでボルトをゆるめた');
   },
   /** 締める: 1 つのつまみを少しだけ動かして、いちばん縮む調整を選ぶ */
@@ -328,14 +331,14 @@ const tools: Record<ToolName, () => Promise<void>> = {
     if (!pick || (now !== Infinity && now - pick.time < 0.0005)) {
       verdict.textContent =
         now === Infinity
-          ? '1 か所ずつ動かしても、まだゴールに届きません。複数のつまみを調整する必要があります。'
-          : 'もう締める所がありません。1 か所ずつの調整では、これがいちばん早い形です。';
+          ? '1 か所ずつ動かしても届かないため複数のつまみを調整する必要があります'
+          : 'もう締めるところはなく 1 か所ずつの調整ではこれがいちばん速い形です';
       return;
     }
     touched = true;
     bend(shape.knobs.map((k, j) => (j === pick.i ? k + pick.d : k)));
-    const gain = now === Infinity ? 'ゴールに届くようになりました。' : `${(now - pick.time).toFixed(3)} 秒縮みました。`;
-    verdict.textContent = `左から ${pick.i + 1} 番目を ${centimeters(pick.d)}、${gain}`;
+    const gain = now === Infinity ? 'ゴールに届くようになりました' : ` ${(now - pick.time).toFixed(3)} 秒縮みました`;
+    verdict.textContent = `左から ${pick.i + 1} 番目を ${centimeters(pick.d)}${gain}`;
     log('ドライバーでレールを締めた');
   },
   /** 残す: いまの形を壁に貼る。もう一度押すとはがす */
@@ -343,7 +346,7 @@ const tools: Record<ToolName, () => Promise<void>> = {
     await view.use('tape', 2);
     ghost = ghost ? null : { track: shape.track, time: simulate(shape.track).time };
     toolButtons.find((b) => b.dataset.tool === 'tape')!.textContent = ghost ? 'はがす' : '形を残す';
-    verdict.textContent = ghost ? 'いまの形を、テープで壁に残しました。次の形と比べられます。' : '壁のテープをはがしました。';
+    verdict.textContent = ghost ? 'いまの形をテープで壁に残しました（次の形と比べられます）' : '壁のテープをはがしました';
     draw();
     log(ghost ? 'レールの形をテープで残した' : '壁のテープをはがした');
   },
@@ -380,7 +383,7 @@ canvas.addEventListener('race:touch', (e) => {
   if (part === 'lamp') {
     clack(0.6, 900);
     setNight(!isNight());
-    log(isNight() ? '作業灯を点けて、夜にした' : '作業灯を消して、昼にした');
+    log(isNight() ? '作業灯を点けて夜にした' : '作業灯を消して昼にした');
     return;
   }
   ringAt(part === 'bell-0' ? 0 : 1, 620);

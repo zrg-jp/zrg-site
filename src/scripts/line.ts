@@ -369,7 +369,7 @@ export function setupLine() {
     const drop = () => {
       if (held?.moved) {
         find('rail');
-        log(`境目のつまみで、レールを曲げた（${shape.detour.toFixed(2)} 倍）`);
+        log(`境目のつまみでレールを曲げた（${shape.detour.toFixed(2)} 倍）`);
       }
       // click が後から来るので、動かした後かどうかは 1 拍だけ残す
       const moved = held?.moved;
@@ -389,7 +389,7 @@ export function setupLine() {
       pluck(pitch(next), 0.35);
       buzz(12);
       find('rail');
-      log(`境目のつまみを押して、レールを曲げた（${shape.detour.toFixed(2)} 倍）`);
+      log(`境目のつまみを押してレールを曲げた（${shape.detour.toFixed(2)} 倍）`);
     });
   }
 
@@ -399,7 +399,7 @@ export function setupLine() {
     const hint = document.createElement('p');
     hint.className = 'edge__hint';
     hint.setAttribute('aria-hidden', 'true');
-    hint.textContent = 'ここの赤丸はタップで曲がる';
+    hint.textContent = 'ここの赤丸でも曲げられます';
     first.edge.append(hint);
     const dismiss = () => {
       hint.remove();

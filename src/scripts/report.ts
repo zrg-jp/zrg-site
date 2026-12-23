@@ -31,16 +31,19 @@ const fastest = simulate(cycloidTrack()).time!;
 function railText() {
   const time = simulate(shape.track).time;
   const best = Number(recall('best')) || null;
-  const own = time === null ? 'ゴールに届かない形です' : `${time.toFixed(2)} 秒で着く形です`;
-  const record = best ? `自己ベストは ${best.toFixed(3)} 秒、理論上の最速は ${fastest.toFixed(3)} 秒。` : '';
-  return { head: `直線の ${shape.detour.toFixed(2)} 倍の道のりで、${own}。`, record };
+  const head =
+    time === null
+      ? `直線の ${shape.detour.toFixed(2)} 倍の道のりでゴールに届かない形です`
+      : `直線の ${shape.detour.toFixed(2)} 倍の道のりを ${time.toFixed(2)} 秒で走ります`;
+  const record = best ? `自己ベスト ${best.toFixed(3)} 秒 ／ 理論上の最速 ${fastest.toFixed(3)} 秒` : '';
+  return { head, record };
 }
 function drawRail() {
   part('mine').setAttribute('d', curve(shape.soft, 300, 110));
 }
 function writeRail() {
   const t = railText();
-  line('rail').textContent = t.head + t.record;
+  line('rail').textContent = t.record ? `${t.head}（${t.record}）` : t.head;
 }
 
 // --- 読んだ道のり。方向が変わった所だけを頂点として残すので、長くいても点が増えすぎない ---
@@ -60,12 +63,12 @@ const walkPoints = (w: number, h: number) => {
 };
 function walkText() {
   const net = Math.abs(last - turns[0]);
-  if (net < 200) return 'このページを上へ下へと読んだ道のりを、線にしています。';
+  if (net < 200) return 'このページを上へ下へと読んだ道のりを線にしています';
   const rate = walked / net;
   const far = Math.round(walked).toLocaleString('ja');
   return rate < 1.02
-    ? `ここまで ${far} px、まっすぐ下りてきました。寄り道率は 1.00 です。`
-    : `ここまで ${far} px。まっすぐ来た場合の ${rate.toFixed(2)} 倍、寄り道しています。`;
+    ? `ここまで ${far} px まっすぐ下りてきました（寄り道率 1.00）`
+    : `ここまで ${far} px（まっすぐ来た場合の ${rate.toFixed(2)} 倍寄り道しています）`;
 }
 function drawWalk() {
   const at = walkPoints(600, 260);
@@ -177,7 +180,7 @@ async function sheet(): Promise<HTMLCanvasElement> {
 
   draw(toPath(walkPoints(500, 190), 500, 190), 620, 186, '#e23b22', 7);
   const net = Math.abs(last - turns[0]);
-  text(`読んだ道のり ${Math.round(walked).toLocaleString('ja')} px${net < 200 ? '' : `、寄り道率 ${(walked / net).toFixed(2)}`}`, 620, 412, 20, body, 600);
+  text(`読んだ道のり ${Math.round(walked).toLocaleString('ja')} px${net < 200 ? '' : `（寄り道率 ${(walked / net).toFixed(2)}）`}`, 620, 412, 20, body, 600);
   detours.forEach((d, i) => {
     const x = 636 + (i % 12) * 41;
     if (isFound(d.id)) paintBall(c, x, 456, 16, d.color);

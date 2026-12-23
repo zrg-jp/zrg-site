@@ -39,7 +39,7 @@ const linkDir = flip(noteDir);
     <div class="wrap about">
       <Letters tag="h2" id="about-title" lines={['いろいろやる', '遊び場です']} />
       <p>
-        Zigzag Runtime Garage は気になったことを調べたり作ったり試したりする遊び場です。思いついたツールや実験メモを気ままに並べています。
+        Zigzag Runtime Garage（ZRG）では気になったことを調べたり作ったり試したりしています。思いついたツールや実験メモを気ままに並べています。
       </p>
     </div>
     <Ruler />
@@ -62,8 +62,8 @@ const linkDir = flip(noteDir);
             {i === 0 && (
               <header class="head">
                 <Letters tag="h2" id="work-title" lines="Work" />
-                <p>いま置いてある {works.length} つ<span class="js-only"> — その場で触れます</span></p>
-                <noscript><p>JavaScript をオンにすると、見本をその場で触れます。</p></noscript>
+                <p>いま置いてある {works.length} つ<span class="js-only">（その場で触れます）</span></p>
+                <noscript><p>JavaScript を有効にすると見本にその場で触れます</p></noscript>
               </header>
             )}
             <div class="work__title">

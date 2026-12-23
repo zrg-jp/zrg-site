@@ -324,7 +324,7 @@ export function start(root: HTMLElement) {
 
   const showReal = () => {
     root.toggleAttribute('data-real-on', real.checked);
-    label.textContent = real.checked ? 'mfr で描いた実物' : 'ブラウザーで描き直し中の近似';
+    label.textContent = real.checked ? 'mfr で描いた実物' : 'ブラウザーで描いた近似';
   };
   real.addEventListener('change', () => {
     // 実物の画像はフレーム 0 なので、近似の側も条件をそろえる

@@ -243,3 +243,48 @@ test('最初の境目の案内は、全体が見えてから 8 秒数え、赤�
   assert.ok(line.includes('io.observe(hint)') && /intersectionRatio >= 0\.98/.test(line) && line.includes('remain'));
   assert.ok(/for \(const p of pegs\) if \(p\.x > left - 18/.test(line));
 });
+
+test('ADR-20261223-2232: 日本語文言の文体・句点・表記が役割ごとに統一されている', async () => {
+  const { readdirSync } = await import('node:fs');
+  const { works } = await import('../src/data/site.ts');
+  const files = readdirSync(new URL('../src', import.meta.url), { recursive: true })
+    .map(String)
+    .filter((f) => /\.(astro|ts|md|mdx)$/.test(f));
+
+  for (const f of files) {
+    const raw = readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+    const noComments = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    assert.ok(!/ブラウザ(?!ー)/.test(noComments), `${f}: 長音なしの「ブラウザ」`);
+    assert.ok(!/JavaScript をオンに/.test(noComments), `${f}: noscript の表記ゆれ`);
+    assert.ok(!/(?:外れ|見|出|し|き)てます/.test(noComments), `${f}: い抜き言葉`);
+    assert.ok(!/ — /.test(noComments), `${f}: 和文中のスペース付きダッシュ`);
+
+    if (f.endsWith('.astro')) {
+      for (const [, text] of noComments.matchAll(/<(?:p[^>]*role="status"[^>]*|p[^>]*class="(?:ruler|report)__note"[^>]*)>([^<]+)<\/p>/g)) {
+        const trimmed = text.trim();
+        if (!trimmed) continue;
+        assert.ok(/(?:ます|です|ません|でした)$/.test(trimmed) && !trimmed.includes('。'), `${f}: 単文の状態・注記は敬体・句点なしにする「${trimmed}」`);
+      }
+      for (const [, text] of noComments.matchAll(/<noscript>\s*<p>([^<]+)<\/p>\s*<\/noscript>/g)) {
+        const trimmed = text.trim();
+        assert.ok(/(?:ます|です|ません)$/.test(trimmed) && !trimmed.includes('。'), `${f}: 単文 noscript は敬体・句点なしにする「${trimmed}」`);
+      }
+    }
+  }
+
+  const race = readFileSync(new URL('../src/components/Race.astro', import.meta.url), 'utf8');
+  for (const [, hint] of race.matchAll(/hint:\s*'([^']+)'/g)) {
+    assert.ok(/(?:ます|です)$/.test(hint) && !hint.includes('。'), `Race.astro: 単文の道具ヒントは敬体・句点なしにする「${hint}」`);
+  }
+
+  for (const w of works) {
+    for (const feat of w.features) {
+      assert.ok(!feat.includes('。'), `${w.name}: features に句点が混在「${feat}」`);
+      assert.ok(!/(?:ます|です)$/.test(feat), `${w.name}: features に敬体が混在「${feat}」`);
+    }
+  }
+  for (const d of detours) {
+    assert.ok(!d.todo.includes('。') && !d.done.includes('。'), `${d.id}: 寄り道項目に句点`);
+    assert.ok(/(?:た|だ)$/.test(d.done) && !/てみた$/.test(d.done), `${d.id}: 寄り道記録の文末不統一「${d.done}」`);
+  }
+});

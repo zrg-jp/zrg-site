@@ -5,7 +5,7 @@ import real from '../../data/orrery.png';
 
 <div class="orrery" data-orrery>
   <div class="orrery__view" data-view>
-    <Image src={real} alt="mfr で描いた天体模型。橙色の球のまわりを、色の違う球が輪に沿って回る" widths={[480, 720, 960]} sizes="(max-width: 900px) 92vw, 720px" />
+    <Image src={real} alt="mfr で描いた天体模型。橙色の球のまわりを色の違う球が輪に沿って回る" widths={[480, 720, 960]} sizes="(max-width: 900px) 92vw, 720px" />
     <canvas aria-hidden="true"></canvas>
     <span class="orrery__label" data-label>mfr で描いた実物</span>
   </div>
@@ -30,7 +30,7 @@ import real from '../../data/orrery.png';
   <pre class="orrery__command" tabindex="0"><code data-command>build/mfr --size 960x540 --samples 16 out/orbit out/frames 0</code></pre>
   <label class="check"><input type="checkbox" data-real /> mfr で描いた実物と見比べる</label>
   <p class="bench__note">
-    <span class="js-only">絵を横へはじくと、勢いがついて回ります。動く間はざらつき、止まると光が重なって澄んでいきます。レールのつまみを動かすと 4 本の輪の傾きが変わり、夜は真ん中の球が光源になります。</span>付属の作例 orrery.py の寸法を写し、このブラウザーで描き直した近似です。
+    <span class="js-only">絵を横へはじくと勢いがついて回ります。動く間はざらつき、止まると光が重なって澄んでいきます。レールのつまみを動かすと 4 本の輪の傾きが変わり、夜は真ん中の球が光源になります。</span>付属の作例 orrery.py の寸法を写し、ブラウザーで描き直した近似です。
   </p>
 </div>
 

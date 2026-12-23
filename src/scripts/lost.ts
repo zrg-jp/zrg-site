@@ -13,7 +13,7 @@ const say = need<HTMLElement>(document, '[data-lost-say]');
 const home = need<HTMLElement>(document, '[data-lost-home]');
 const heading = need<HTMLElement>(document, 'h1.letters');
 
-/** つながったら、見出しも「外れてます」のままにしない。文字を 1 枚ずつ替える（字数は同じ） */
+/** つながったら、見出しも「外れている」のままにしない。文字を 1 枚ずつ替える（字数は同じ） */
 function mend() {
   const next = ['レールが', 'つながった'];
   heading.setAttribute('aria-label', next.join(''));
@@ -76,7 +76,7 @@ const drop = () => {
     thud(0.6);
     pluck(660, 0.3);
     log('外れたレールをつないだ');
-    say.textContent = 'つながりました。球が渡ります。';
+    say.textContent = 'つながったので球が渡ります';
     mend();
     setTimeout(cross, isCalm() ? 0 : 350);
   } else {
@@ -104,7 +104,7 @@ function cross() {
   const end = () => {
     stopRoll();
     bell(990, 0.3);
-    say.textContent = 'つながりました。トップへ戻れます。';
+    say.textContent = 'つながったのでトップへ戻れます';
     home.focus();
     if (!isCalm()) home.animate([{ translate: '0 0' }, { translate: '14px 0' }, { translate: '0 0' }], { duration: 420, easing: 'ease-out' });
   };

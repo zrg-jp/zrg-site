@@ -16,7 +16,7 @@ const chars = Object.entries(glyphs as Record<string, { jp: string; sc: string }
       ))
     }
     <span class="glyphs__line" aria-hidden="true"><i class="glyphs__knob" data-wipe-knob><svg viewBox="0 0 24 12" aria-hidden="true"><path d="M8 1 2 6l6 5M16 1l6 5-6 5" /></svg></i></span>
-    <input class="sr" type="range" min="0" max="100" value="56" aria-label="左の日本語字形と、右の簡体字字形の境目" data-wipe />
+    <input class="sr" type="range" min="0" max="100" value="56" aria-label="左の日本語字形と右の簡体字字形の境目" data-wipe />
   </div>
   <p class="glyphs__names" aria-hidden="true"><span>日本語の字形</span><span>簡体字の字形</span></p>
   <fieldset class="glyphs__chars">
@@ -30,9 +30,9 @@ const chars = Object.entries(glyphs as Record<string, { jp: string; sc: string }
       ))
     }
   </fieldset>
-  <label class="switch glyphs__page"><input type="checkbox" role="switch" data-page-glyph /><i></i><span>このページの本文も、簡体字の字形で見る</span></label>
+  <label class="switch glyphs__page"><input type="checkbox" role="switch" data-page-glyph /><i></i><span>このページの本文も簡体字の字形で見る</span></label>
   <p class="glyphs__say" data-page-glyph-say role="status"></p>
-  <p class="bench__note"><span class="js-only">境目を左右に動かすと、同じ漢字の字形の違いが見えます。</span>字形は Noto Sans JP と Noto Sans SC のものです。</p>
+  <p class="bench__note"><span class="js-only">境目を左右に動かすと同じ漢字の字形の違いが見えます。</span>字形は Noto Sans JP と Noto Sans SC のものです。</p>
 </div>
 
 <script>
