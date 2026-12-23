@@ -24,6 +24,13 @@ export const links = {
 
 export type BenchName = 'orrery' | 'phone' | 'btw' | 'glyphs';
 
+/** 本体の変化で役割が変わった作品に添える、バッジと一言 */
+export interface WorkStatus {
+  kind: 'archived' | 'merged';
+  label: string;
+  note: string;
+}
+
 export interface Work {
   name: string;
   bench: BenchName;
@@ -31,6 +38,7 @@ export interface Work {
   lead: string;
   body: string;
   features: string[];
+  status?: WorkStatus;
   needs: string;
   languages: string;
   license: string;
@@ -46,7 +54,7 @@ export const works: Work[] = [
     features: [
       '横長も縦長も、中心をずらした構図も 1 つのコマンドで描ける',
       '--check で GPU を使わずに入力を検査し、--resume で中断した続きから描ける',
-      'シーンは数値だけのバイナリ形式で、コードは実行しない',
+      'シーンは数値だけのバイナリ形式で、シーン内のコードは実行しない',
     ],
     needs: 'Metal のレイトレーシングに対応した Mac と libpng',
     languages: 'C++ / Metal / Objective-C++ / Python',
@@ -56,13 +64,18 @@ export const works: Work[] = [
   {
     name: 'dsh-mobile-ui',
     bench: 'phone',
-    lead: 'DSH Web をスマホでも快適に',
-    body: '本体を再ビルドせずに足せるローカルプラグインです。安定した data 属性と公開サービスだけに頼るので、本体側が変わって合わなくなったときは元の表示に戻ります。',
+    lead: 'DSH Web のスマホ表示を本体の標準対応から補う',
+    body: '本体を再ビルドせずに足せるローカルプラグインです。いまは本体にない部分の補完に絞っています。安定した data 属性と公開サービスだけに頼るので、本体側が変わって合わなくなったときは元の表示に戻ります。',
     features: [
-      'スマホ幅ではサイドバーを引き出し式にして横はみ出しをなくす',
-      'サイドバーはボタンで開き、背景タップか Esc で閉じる',
-      'iOS で入力欄がキーボードに隠れたり勝手に拡大されたりする問題を補正する',
+      'iOS のキーボードが開いても入力欄が隠れないように画面を追従させる',
+      'ノッチやホームバー（safe-area）に内容が潜り込まないよう余白と表示領域を整える',
+      'スワイプ操作とターミナルのタッチ操作を補う',
     ],
+    status: {
+      kind: 'merged',
+      label: '一部は本体に取り込み済み',
+      note: 'スマホ幅のドロワーと 16px の入力欄は DSH 0.2.2 以降の本体が標準で備えています。この見本では、スマホ向けの工夫がある画面とない画面をオンとオフで見比べられます。DSH 0.3.0-rc.4 での動作は実機で確認中です。',
+    },
     needs: 'DeepSeek Harness（DSH）の Web 版',
     languages: 'JavaScript',
     license: 'MIT',
@@ -72,7 +85,7 @@ export const works: Work[] = [
     name: 'dsh-btw-local',
     bench: 'btw',
     lead: '作業の横でちょっと聞ける /btw',
-    body: 'DSH Web に /btw を足すローカルプラグインです。いまの会話の文脈をもとに 1 回だけ答え、会話の履歴には残しません。',
+    body: 'DSH Web に /btw を足すローカルプラグインです。いまの会話の文脈だけを使って 1 回だけ答え、会話の履歴には残しません。',
     features: [
       '進行中の作業を止めずに質問できる',
       'ツールを渡さないので質問がファイルやコマンドに触れない',
@@ -86,12 +99,17 @@ export const works: Work[] = [
   {
     name: 'dsh-font-ja',
     bench: 'glyphs',
-    lead: 'DSH Web の漢字を日本語フォントに',
-    body: 'DSH Web の画面とコードのフォント指定で、ヒラギノなどの日本語フォントを中国語フォントより前に置くローカルプラグインです。',
+    lead: 'DSH Web の漢字を日本語フォントにしていたプラグイン',
+    body: 'DSH Web の画面とコードのフォント指定で、ヒラギノなどの日本語フォントを中国語フォントより前に置くローカルプラグインでした。',
     features: [
-      '画面用とコード用の両方のフォント指定を上書きする',
-      '入れたあとはページを読み直すだけで反映される',
+      '画面用とコード用の両方のフォント指定を上書きしていた',
+      '入れたあとはページを読み直すだけで反映された',
     ],
+    status: {
+      kind: 'archived',
+      label: 'アーカイブ扱い',
+      note: 'DSH 0.2.1 以降は本体の「設定 → 一般 → フォント」でヒラギノなどの日本語フォントを選べるので、このプラグインは役目を終えました。この見本は漢字の字形が変わる理由を確かめる展示として残しています。',
+    },
     needs: 'DeepSeek Harness（DSH）の Web 版',
     languages: 'JavaScript',
     license: 'MIT',

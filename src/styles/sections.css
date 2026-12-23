@@ -217,6 +217,29 @@ input[type='text'] {
 .work[data-lane='left'] .work__bench {
   order: 1;
 }
+.work__title .badge {
+  display: inline-block;
+  margin-left: 0.6em;
+  padding: 0.05em 0.7em;
+  border: 1.5px solid currentcolor;
+  border-radius: 999px;
+  font-size: 0.75em;
+  font-weight: 700;
+  line-height: 1.6;
+  vertical-align: 0.15em;
+  white-space: nowrap;
+}
+.work__title .badge--archived {
+  border-style: dashed;
+}
+.work__status {
+  margin-bottom: 14px;
+  padding-left: 14px;
+  border-left: 3px solid currentcolor;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.7;
+}
 .work__text ul {
   margin: 16px 0;
   padding-left: 1.2em;
