@@ -238,18 +238,11 @@ html:not(.js) .race__panel > :not(noscript) {
   background: var(--c-paper);
   color: var(--ink);
 }
-/* 天井から最初の境目まで 1 本で通す。途中で切れて宙に浮かないよう、上端はヘッダーの下に付ける */
-.race > .tube {
-  top: 0;
+.race__panel > .tube {
+  top: -96px;
   bottom: 0;
   right: calc((var(--lane) - var(--tube)) / 2);
-  border-radius: 0;
-}
-.race > .tube::before {
-  display: none;
-}
-html:not(.js) .race > .tube {
-  display: none;
+  border-radius: 8px 8px 0 0;
 }
 .race__go {
   grid-row: span 2;
@@ -491,7 +484,10 @@ html:not(.js) .race > .tube {
     gap: 12px;
     padding: 18px calc(var(--lane) + 8px) 22px var(--gutter);
   }
-  .race__panel > :not([hidden]) {
+  .race__panel > .tube {
+    top: -150px;
+  }
+  .race__panel > :not(.tube):not([hidden]) {
     grid-column: 1;
     grid-row: auto;
     justify-self: stretch;

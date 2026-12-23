@@ -1288,7 +1288,7 @@ async function calm(t) {
 }
 
 /**
- * 筒と境目のレールが途切れない。ヒーロー右端の筒は天井（ヘッダーの下）から最初の境目まで 1 本で通り、
+ * 筒と境目のレールが途切れない。ヒーロー右端の筒は最初の境目の上端に付き、
  * 以降の筒は、前の境目の出口から次の境目の入口まで続く（浮き・ずれ・大きな隙間がない）
  */
 async function tubes(t) {
@@ -1315,7 +1315,6 @@ async function tubes(t) {
       const first = rect(document.querySelector('[data-first]'));
       const mid = (first.left + first.right) / 2;
       const start = near(ends(zones[0].querySelector('.edge')), mid);
-      const race = rect(document.querySelector('.race'));
       const edge = rect(zones[0].querySelector('.edge'));
       const joins = [];
       zones.forEach((z, i) => {
@@ -1329,7 +1328,6 @@ async function tubes(t) {
       });
       return {
         first: {
-          ceiling: first.top - race.top,
           floor: first.bottom - edge.top,
           gap: start.y - first.bottom,
           off: Math.abs(start.x - mid),
@@ -1345,7 +1343,6 @@ async function tubes(t) {
     await page.waitForTimeout(300);
     const g = await geo();
     const label = night ? '夜' : '昼';
-    t.ok(`${label}・ヒーロー右端の筒は、上端が天井（ヘッダーの下）に付いている`, Math.abs(g.first.ceiling) <= 1, String(g.first.ceiling));
     t.ok(`${label}・ヒーロー右端の筒は、下端が最初の境目の上端に付いている`, Math.abs(g.first.floor) <= 1.5, String(g.first.floor));
     t.ok(`${label}・ヒーロー右端の筒の真下に、最初のレールの入口がある`, g.first.inside && g.first.off <= 2, JSON.stringify(g.first));
     t.ok(`${label}・ヒーロー右端の筒の下端と、最初のレールの隙間が 30px 以下（宙に浮かない）`, g.first.gap >= -1.5 && g.first.gap <= 30, String(g.first.gap));
