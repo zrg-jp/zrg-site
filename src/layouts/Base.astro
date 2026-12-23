@@ -1,0 +1,70 @@
+---
+import '@fontsource/wdxl-lubrifont-jp-n/400.css';
+import '@fontsource/ibm-plex-sans-jp/400.css';
+import '@fontsource/ibm-plex-sans-jp/600.css';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '../styles/global.css';
+import '../styles/race.css';
+import '../styles/sections.css';
+import '../styles/pages.css';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import PartsBox from '../components/PartsBox.astro';
+import Shutter from '../components/Shutter.astro';
+import { site } from '../data/site.ts';
+import type { Dir } from '../lib/curve.ts';
+
+interface Props {
+  title?: string;
+  description?: string;
+  home?: boolean;
+  type?: 'website' | 'article';
+  noindex?: boolean;
+  /** フッターの境目。上の区画の色と、球の進む向き */
+  footer?: { above: string; dir: Dir };
+}
+const { title, description = site.description, home = false, type = 'website', noindex = false, footer } = Astro.props;
+const fullTitle = title ? `${title} | ${site.short}` : site.title;
+const url = new URL(Astro.url.pathname, Astro.site);
+const image = new URL('/og.png', Astro.site);
+---
+
+<!doctype html>
+<html lang="ja" data-light="day" data-shape="bent">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={url} />}
+    <meta property="og:type" content={type} />
+    <meta property="og:site_name" content={site.name} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url} />
+    <meta property="og:locale" content={site.locale} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="黄色い壁に掛かった、まっすぐな白いレールと、曲がった青いレールを転がる赤い球" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#16181b" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <script is:inline src="/boot.js"></script>
+  </head>
+  <body class:list={{ home, 'is-article': type === 'article' }}>
+    <a class="skip" href="#main">本文へ移動</a>
+    <Header />
+    <main id="main"><slot /></main>
+    <Footer {...footer} />
+    <span class="ball" data-ball aria-hidden="true"><i data-mark>Z</i></span>
+    <span class="lamp" data-lamp aria-hidden="true"></span>
+    <PartsBox />
+    <Shutter />
+    {home && <div class="opening" data-opening-door aria-hidden="true"><svg viewBox="0 0 120 100"><path d="M18 18h84L18 82h84"></path></svg></div>}
+    <script>
+      import '../scripts/common.ts';
+    </script>
+  </body>
+</html>

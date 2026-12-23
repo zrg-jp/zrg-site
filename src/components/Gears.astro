@@ -1,0 +1,52 @@
+---
+// 調べる・つくる・試すの歯車。歯数が本物の比で噛み合い、1 つ回すと残りも回る
+import { gearPath, TRAIN } from '../lib/gears.ts';
+const words = ['調べる', 'つくる', '試す'];
+---
+
+<div class="gears" id="gears" data-gears>
+  <svg viewBox="0 0 900 430" aria-hidden="true">
+    {TRAIN.map((g) => (
+      <path class="gear__shade" data-gear-shade d={gearPath(g.teeth, 0)} transform={`translate(${g.x + 9} ${g.y + 14}) rotate(${g.phase})`} />
+    ))}
+    {
+      TRAIN.map((g, i) => (
+        <g data-gear={i} transform={`translate(${g.x} ${g.y}) rotate(${g.phase})`}>
+          {/* 歯と歯の隙間を押しても、つかめるようにする */}
+          <circle class="gear__hit" r={g.radius * 1.12} />
+          <path class={`gear gear--${i + 1}`} d={gearPath(g.teeth, 0)} />
+          <circle class="gear__face" r={g.radius * 0.66} />
+          {[0, 1, 2, 3, 4].map((k) => (
+            <circle
+              class="gear__bolt"
+              r="8"
+              cx={(Math.cos((k * 2 * Math.PI) / 5) * g.radius * 0.8).toFixed(1)}
+              cy={(Math.sin((k * 2 * Math.PI) / 5) * g.radius * 0.8).toFixed(1)}
+            />
+          ))}
+        </g>
+      ))
+    }
+  </svg>
+  <p class="gears__note">
+    <button type="button" class="gears__push" data-gear-push>歯車をひと押し</button>。下の模型も回ります
+  </p>
+  <ul>
+    <li>
+      <h3>{words[0]}</h3>
+      <p>気になったら掘る。分かったことは<a href="#notes">Notes</a> に置きます。</p>
+    </li>
+    <li>
+      <h3>{words[1]}</h3>
+      <p>とりあえず形にする。できたものは<a href="#work">Work</a> に並べます。</p>
+    </li>
+    <li>
+      <h3>{words[2]}</h3>
+      <p>ここで動かしてみる。</p>
+    </li>
+  </ul>
+</div>
+
+<script>
+  import '../scripts/gears.ts';
+</script>

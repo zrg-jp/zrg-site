@@ -1,0 +1,467 @@
+// ADR-20261223-1216
+// ページを貫くレールと、そこを転がる球。スクロールは奪わず、読んでいる高さへ球が追いつく。
+import { abovePath, EDGE_SPAN, edgePoints, pitch, toPath, type Dir, type Point } from '../lib/curve.ts';
+import { readingLine, Route, type Leg } from '../lib/route.ts';
+import { END_Y, KNOB_X, MAX_Y, MIN_Y, START_Y, WIDTH } from '../lib/track.ts';
+import { isCalm, need, recall, store } from './env.ts';
+import { bend, emit, find, gears, journey, log, name, on, shape } from './garage.ts';
+import { buzz, clack, pluck, relay, setRoll, stopRoll, thud } from './sound.ts';
+import { pull, run, type Spring } from './ticker.ts';
+
+interface Zone {
+  el: HTMLElement;
+  edge: HTMLElement;
+  dir: Dir;
+  tube: HTMLElement;
+  above: SVGPathElement;
+  rails: SVGPathElement[];
+  paint: SVGElement;
+  pegs: SVGGElement[];
+  /** ページの左上から測った、境目の位置と大きさ */
+  box: { y: number; w: number; h: number };
+  /** 塗り終えた割合。同じ値なら書き換えない */
+  painted: number;
+  points: Point[];
+}
+
+const RAIL = 6;
+/** 境目を横切るのに使うスクロール量。画面の高さに対する割合 */
+const SLOW = 0.16;
+/** これより離れたら、間を飛ばす（ページ内リンクで移動した時） */
+const JUMP = 2.2;
+/** 最初の境目で待つ位置。左から 2 番目のつまみの上 */
+const WAIT = 0.24;
+
+export function setupLine() {
+  const ball = need<HTMLElement>(document, '[data-ball]');
+  const mark = need<HTMLElement>(ball, '[data-mark]');
+  const box = document.querySelector<HTMLElement>('[data-spill]');
+  const firstTube = document.querySelector<HTMLElement>('[data-first]');
+  const zones: Zone[] = [...document.querySelectorAll<HTMLElement>('[data-zone]')].map((el) => ({
+    el,
+    edge: need<HTMLElement>(el, '[data-edge]'),
+    dir: el.dataset.lane as Dir,
+    tube: need<HTMLElement>(el, ':scope > [data-tube]'),
+    above: need<SVGPathElement>(el, '.edge__above'),
+    rails: [...el.querySelectorAll<SVGPathElement>('.edge [data-rail]')],
+    paint: need<SVGElement>(el, '[data-paint]'),
+    pegs: [...el.querySelectorAll<SVGGElement>('[data-peg]')],
+    box: { y: 0, w: 1, h: 1 },
+    painted: -1,
+    points: [],
+  }));
+  if (!zones.length) return;
+
+  let radius = 16;
+  let inset = 0.03;
+  let route = new Route([], 0);
+  let page = 1;
+  let mouth: Point = { x: 0, y: 0 };
+
+  function measure() {
+    const top = scrollY;
+    radius = ball.offsetWidth / 2;
+    page = document.documentElement.scrollHeight;
+    for (const z of zones) {
+      const b = z.edge.getBoundingClientRect();
+      z.box = { y: b.top + top, w: b.width, h: b.height };
+    }
+    const tube = zones[0].tube.getBoundingClientRect();
+    const middle = tube.left + tube.width / 2;
+    inset = Math.min(middle, zones[0].box.w - middle) / zones[0].box.w;
+    if (box) {
+      const b = box.getBoundingClientRect();
+      mouth = { x: b.left + b.width / 2, y: b.top + top + b.height * 0.3 };
+    }
+    redraw();
+  }
+
+  /** レールの形が変わるたびに、境目の絵と球の道を作り直す */
+  function redraw() {
+    const lift = radius + RAIL;
+    const legs: Leg[] = [];
+    zones.forEach((z, i) => {
+      const { w, h, y } = z.box;
+      z.points = edgePoints(shape.soft, z.dir, inset);
+      z.above.setAttribute('d', abovePath(z.points, 1000, 100));
+      // ゴール側は筒の口があるので、レールを手前で止める
+      const mouthAt = (radius * 1.15) / w;
+      const rail = z.points.filter((p) => (z.dir === 'right' ? p.x < 1 - inset - mouthAt : p.x > inset + mouthAt));
+      const d = toPath(rail, 1000, 100);
+      for (const r of z.rails) r.setAttribute('d', d);
+      z.pegs.forEach((peg, k) => {
+        const p = z.points[Math.round((KNOB_X[k] / WIDTH) * (z.points.length - 1))];
+        for (const c of peg.children) c.setAttribute('d', `M${(p.x * 1000).toFixed(1)} ${(p.y * 100).toFixed(1)}h.01`);
+      });
+      // 球の中心は、レールの面から垂直に浮かせる
+      const px = z.points.map((p) => ({ x: p.x * w, y: p.y * h + y }));
+      const path = px.map((p, k) => {
+        const a = px[Math.max(k - 1, 0)];
+        const b = px[Math.min(k + 1, px.length - 1)];
+        const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        const side = z.dir === 'right' ? 1 : -1;
+        return { x: p.x + (side * (b.y - a.y) * lift) / d, y: p.y - (side * (b.x - a.x) * lift) / d };
+      });
+      const before = legs[legs.length - 1]?.points;
+      if (before) legs.push({ kind: 'drop', points: [before[before.length - 1], path[0]] });
+      legs.push({ kind: 'edge', points: path });
+      const from = zones[i - 1];
+      if (before && from) {
+        // 筒は、前の境目の出口から、この境目の入口まで
+        const head = before[before.length - 1].y + radius * 0.2;
+        from.tube.style.top = `${head - from.box.y}px`;
+        from.tube.style.height = `${Math.max(0, path[0].y - radius * 1.6 - head)}px`;
+      }
+    });
+    const last = legs[legs.length - 1].points;
+    const end = last[last.length - 1];
+    if (box)
+      legs.push({
+        kind: 'drop',
+        points: [end, { x: end.x + (mouth.x - end.x) * 0.6, y: end.y + 4 }, { x: mouth.x, y: end.y + 24 }, mouth],
+      });
+    route = new Route(legs, innerHeight * SLOW, page - 2);
+    for (const z of zones) z.painted = -1;
+    run(step);
+  }
+
+  // --- 球 ---
+  /** 球が追いかけている高さ。スクロールより少し遅れてついて来る */
+  let q = -1;
+  const reading: Spring = { value: 0, speed: 0 };
+  const jumpTo = (next: number) => {
+    q = reading.value = next;
+    reading.speed = 0;
+  };
+  let angle = 0;
+  let at: Point & { leg: number; t: number } = { x: 0, y: 0, leg: 0, t: 0 };
+  let released = !firstTube;
+  /** 筒から落ちてくる途中や、つついて跳ねた時の、レールからの高さ */
+  let air = 0;
+  let airSpeed = 0;
+  let arrived = false;
+
+  /** 読み始める前は、最初の境目の山の上で待つ。画面の下端に見えて、いまにも転がりそうに揺れる */
+  const waiting = () => (firstTube ? route.from + (route.spans[0].to - route.from) * WAIT : route.from);
+  const target = () => {
+    if (firstTube && air > radius) return Math.max(q, route.from);
+    return Math.min(Math.max(readingLine(scrollY, innerHeight, page), waiting()), route.to);
+  };
+
+  function light(i: number, quiet: boolean) {
+    const z = zones[i];
+    if (!z || 'live' in z.el.dataset) return;
+    z.el.dataset.live = quiet ? 'quiet' : '';
+    zones[i + 1]?.edge.setAttribute('data-above-live', '');
+    if (quiet) return;
+    relay();
+    emit('lit', z.el);
+  }
+
+  function paint(leg: number) {
+    zones.forEach((z, i) => {
+      const own = i * 2;
+      const { w } = z.box;
+      const done = leg > own ? 1 : leg < own ? 0 : z.dir === 'right' ? at.x / w : 1 - at.x / w;
+      const rounded = Math.round(done * 1000) / 1000;
+      if (z.painted === rounded) return;
+      z.painted = rounded;
+      const hide = `${((1 - rounded) * 100).toFixed(1)}%`;
+      // 塗った所だけを見せる。上下は影と球のぶんだけ余らせる
+      z.paint.style.clipPath = z.dir === 'right' ? `inset(-40% ${hide} -40% 0)` : `inset(-40% 0 -40% ${hide})`;
+    });
+  }
+
+  function hitPeg(z: Zone, k: number) {
+    pluck(pitch(shape.knobs[k]), 0.22);
+    if (isCalm()) return;
+    z.pegs[k].animate([{ strokeWidth: '34px' }, { strokeWidth: '' }], { duration: 300, easing: 'ease-out' });
+  }
+
+  function show() {
+    const down = air > 0 ? air : 0;
+    ball.style.transform = `translate3d(${(at.x - radius).toFixed(1)}px, ${(at.y - radius - down).toFixed(1)}px, 0)`;
+    mark.style.rotate = `${angle.toFixed(3)}rad`;
+  }
+
+  function step(dt: number): boolean {
+    const goal = target();
+    if (q < 0) jumpTo(firstTube && scrollY < 40 ? route.from : goal);
+    if (isCalm()) {
+      // 動かさずに、いま読んでいる区画の入口へ置く
+      q = goal;
+      const own = Math.max(0, route.spans.findLastIndex((s) => s.kind === 'edge' && s.from <= goal));
+      at = { ...route.at(route.spans[own].to - 0.01), leg: own, t: 1 };
+      paint(own + 1);
+      show();
+      note();
+      return false;
+    }
+    const far = goal - q;
+    if (Math.abs(far) > innerHeight * JUMP) jumpTo(goal - Math.sign(far) * innerHeight * 1.1);
+    pull(reading, goal, dt, 70, 15.5, 0.2);
+    q = Math.min(Math.max(reading.value, route.from), route.to);
+    const before = at;
+    at = route.at(q);
+    const dx = at.x - before.x;
+    const dy = at.y - before.y;
+    const jumped = Math.abs(dy) > innerHeight;
+    const onEdge = route.spans[at.leg].kind === 'edge';
+    if (!jumped) angle += (onEdge ? dx : dx + dy * 0.35) / radius;
+
+    if (air > 0 || airSpeed) {
+      airSpeed -= 3000 * dt;
+      air += airSpeed * dt;
+      if (air <= 0) {
+        air = 0;
+        airSpeed = airSpeed < -260 ? -airSpeed * 0.34 : 0;
+        clack(airSpeed ? 0.35 : 0.12, 1400);
+      }
+    }
+
+    for (let i = 0; i < zones.length; i++) {
+      const own = i * 2;
+      const passed = at.leg > own || (at.leg === own && at.t > 0.97);
+      if (passed) light(i, jumped || i * 2 < at.leg - 1);
+      if (at.leg !== own || before.leg !== own || jumped) continue;
+      KNOB_X.forEach((x, k) => {
+        const t = x / WIDTH;
+        if (before.t < t !== at.t < t) hitPeg(zones[i], k);
+      });
+    }
+    // 球が出てくる前のレールは、まだどこも塗られていない
+    paint(released ? at.leg : -1);
+    ball.classList.toggle('is-waiting', !!firstTube && released && air === 0 && scrollY < 40 && Math.abs(q - waiting()) < 1);
+    show();
+
+    const px = Math.hypot(dx, dy) / Math.max(dt, 0.001);
+    if (onEdge && px > 60 && !jumped) setRoll(Math.min(px / 420, 5));
+    else if (px < 40) stopRoll();
+
+    const inBox = !!box && at.leg === route.spans.length - 1 && at.t > 0.985;
+    if (inBox !== arrived) {
+      arrived = inBox;
+      ball.toggleAttribute('data-in', inBox);
+      if (inBox) {
+        thud(0.7);
+        buzz(25);
+        log('球が箱に着いた');
+        box.dispatchEvent(new CustomEvent('zrg:arrive'));
+      }
+    }
+    note();
+    const moving = Math.abs(goal - q) > 0.2 || Math.abs(reading.speed) > 2 || air > 0 || airSpeed !== 0;
+    if (!moving) stopRoll();
+    return moving;
+  }
+
+  let zoneName = '';
+  let percent = -1;
+  function note() {
+    const i = Math.min(Math.floor((at.leg + 1) / 2), zones.length) - 1;
+    const el = zones[i]?.el;
+    const label = el?.querySelector('[data-letters]')?.getAttribute('aria-label') ?? (el ? '最後のレール' : '出発台');
+    journey.progress = (q - route.from) / Math.max(route.to - route.from, 1);
+    journey.zone = label;
+    const now = Math.round(Math.min(Math.max(journey.progress, 0), 1) * 100);
+    if (now !== percent) emit('move', (percent = now));
+    if (label === zoneName) return;
+    // ヘッダーの下線を、球のいる区画へ移す
+    const id = el?.closest<HTMLElement>('main > [id]')?.id;
+    for (const a of document.querySelectorAll<HTMLAnchorElement>('.header nav a')) a.toggleAttribute('data-here', !!id && a.hash === `#${id}`);
+    if (zoneName && el) log(`球が「${label}」に届いた`);
+    zoneName = label;
+  }
+
+  function release() {
+    if (released && ball.hasAttribute('data-out')) return;
+    released = true;
+    ball.dataset.out = '';
+    if (!isCalm() && firstTube && q <= waiting() + 1) {
+      jumpTo(route.from);
+      air = firstTube.offsetHeight + radius * 2;
+      airSpeed = -300;
+    }
+    run(step);
+  }
+  on('goal', release);
+  on('start', () => {
+    // ページの上で転がし直した時は、出発台の球とページの球が 2 つ見えないようにする
+    if (q > waiting() + 1 || !firstTube) return;
+    ball.removeAttribute('data-out');
+    released = false;
+  });
+
+  addEventListener(
+    'scroll',
+    () => {
+      if (!ball.hasAttribute('data-out')) release();
+      run(step);
+    },
+    { passive: true },
+  );
+  let lastScroll = scrollY;
+  addEventListener('scroll', () => {
+    gears.push(Math.max(-0.12, Math.min(0.12, (scrollY - lastScroll) / 2600)));
+    lastScroll = scrollY;
+  }, { passive: true });
+
+  ball.addEventListener('pointerdown', () => {
+    if (isCalm() || air > 0) return;
+    airSpeed = 620;
+    air = 1;
+    clack(0.5, 1300);
+    emit('knock', { x: at.x, y: at.y - scrollY, power: 260 });
+    run(step);
+  });
+
+  const showMark = () => (mark.textContent = name.mark);
+  on('name', showMark);
+  showMark();
+
+  // --- 境目のつまみ。どこのつまみを動かしても、全部のレールが一緒に曲がる ---
+  for (const z of zones) {
+    const nearest = (e: PointerEvent | MouseEvent, reach: number) => {
+      const b = z.edge.getBoundingClientRect();
+      let best = -1;
+      let near = reach;
+      KNOB_X.forEach((x, k) => {
+        const p = z.points[Math.round((x / WIDTH) * (z.points.length - 1))];
+        const d = Math.hypot(b.left + p.x * b.width - e.clientX, b.top + p.y * b.height - e.clientY);
+        if (d < near) {
+          near = d;
+          best = k;
+        }
+      });
+      return best;
+    };
+    let held: { k: number; y: number; from: number; moved: boolean } | null = null;
+    const mind = (k: number) => {
+      z.pegs.forEach((p, i) => p.classList.toggle('is-near', i === k));
+      z.edge.classList.toggle('is-held', k >= 0);
+    };
+    z.edge.addEventListener('pointermove', (e) => {
+      if (!held) {
+        if (e.pointerType === 'mouse') mind(nearest(e, 34));
+        return;
+      }
+      const dy = e.clientY - held.y;
+      if (Math.abs(dy) > 3) held.moved = true;
+      if (!held.moved) return;
+      // 境目の見た目の動きと指の動きがそろう量に直す
+      const height = held.from - (dy / (z.box.h * EDGE_SPAN)) * (START_Y - END_Y);
+      const k = held.k;
+      const now = Math.min(MAX_Y, Math.max(MIN_Y, height));
+      if (pitch(now) !== pitch(shape.knobs[k])) pluck(pitch(now), 0.2);
+      bend(shape.knobs.map((v, i) => (i === k ? now : v)));
+    });
+    z.edge.addEventListener('pointerleave', () => !held && mind(-1));
+    z.edge.addEventListener('pointerdown', (e) => {
+      // 指でなぞった時はページのスクロールを優先し、軽く触れた時だけ click で受ける
+      if (e.pointerType === 'touch' || e.button !== 0) return;
+      const k = nearest(e, 34);
+      if (k < 0) return;
+      e.preventDefault();
+      held = { k, y: e.clientY, from: shape.knobs[k], moved: false };
+      z.edge.setPointerCapture(e.pointerId);
+      clack(0.3);
+    });
+    const drop = () => {
+      if (held?.moved) {
+        find('rail');
+        log(`境目のつまみで、レールを曲げた（${shape.detour.toFixed(2)} 倍）`);
+      }
+      // click が後から来るので、動かした後かどうかは 1 拍だけ残す
+      const moved = held?.moved;
+      held = null;
+      if (moved) z.edge.dataset.moved = '';
+      setTimeout(() => delete z.edge.dataset.moved);
+    };
+    z.edge.addEventListener('pointerup', drop);
+    z.edge.addEventListener('pointercancel', drop);
+    z.edge.addEventListener('click', (e) => {
+      if ('moved' in z.edge.dataset) return;
+      const k = nearest(e, 30);
+      if (k < 0) return;
+      // 軽く押すと、低いつまみは高く、高いつまみは低く跳ぶ
+      const next = shape.knobs[k] > 0.62 ? 0.2 : 1.05;
+      bend(shape.knobs.map((v, i) => (i === k ? next : v)));
+      pluck(pitch(next), 0.35);
+      buzz(12);
+      find('rail');
+      log(`境目のつまみを押して、レールを曲げた（${shape.detour.toFixed(2)} 倍）`);
+    });
+  }
+
+  // --- 最初の境目のヒント。赤丸はタップで曲がることを、一度だけ知らせる ---
+  if (!recall('hint-edge')) {
+    const first = zones[0];
+    const hint = document.createElement('p');
+    hint.className = 'edge__hint';
+    hint.setAttribute('aria-hidden', 'true');
+    hint.textContent = 'ここの赤丸はタップで曲がる';
+    first.edge.append(hint);
+    const dismiss = () => {
+      hint.remove();
+      store('hint-edge', '1');
+      io.disconnect();
+      removeEventListener('resize', place);
+    };
+    /** つまみの赤丸（半径 13px、触れている間 18px）と重ならない位置。丸の最下点の下に置く */
+    const place = () => {
+      if (!hint.isConnected || !first.points?.length) return;
+      const b = first.edge.getBoundingClientRect();
+      const w = hint.offsetWidth;
+      const pegs = KNOB_X.map((x) => {
+        const p = first.points[Math.round((x / WIDTH) * (first.points.length - 1))];
+        return { x: p.x * b.width, y: p.y * b.height };
+      });
+      // 2 番目のつまみの下を基本に、画面からはみ出さないよう左右を収める
+      const left = Math.min(Math.max(pegs[1].x - w / 2, 8 - b.left), innerWidth - 8 - w - b.left);
+      let top = pegs[1].y + 28;
+      for (const p of pegs) if (p.x > left - 18 && p.x < left + w + 18) top = Math.max(top, p.y + 18 + 8);
+      hint.style.setProperty('--hx', `${left.toFixed(1)}px`);
+      hint.style.setProperty('--hy', `${top.toFixed(1)}px`);
+    };
+    // 案内の全体が画面に入ってから 8 秒だけ見せる。画面の外にいる間は数えない
+    let remain = 8000;
+    let started = 0;
+    let timer = 0;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const e = entries[entries.length - 1];
+        if (e.isIntersecting && e.intersectionRatio >= 0.98) {
+          hint.dataset.on = '';
+          if (!timer) {
+            started = performance.now();
+            timer = window.setTimeout(dismiss, remain);
+          }
+        } else if (timer) {
+          clearTimeout(timer);
+          timer = 0;
+          remain -= performance.now() - started;
+        }
+      },
+      { threshold: [0, 0.98] },
+    );
+    // 赤丸の位置は起動の最後の measure で決まるので、その後に置く
+    queueMicrotask(place);
+    addEventListener('resize', place);
+    // 赤丸の位置はレールの形で変わるので、形が変わったら置き直す（redraw の後に動くよう 1 拍遅らせる）
+    on('soft', () => hint.isConnected && queueMicrotask(place));
+    io.observe(hint);
+    first.edge.addEventListener('pointerdown', dismiss, { once: true });
+  }
+
+  // --- 起動 ---
+  // 主役の壁は、はじめから明るい
+  zones[0].edge.setAttribute('data-above-live', '');
+  if (isCalm()) zones.forEach((_, i) => light(i, true));
+  if (!firstTube) ball.dataset.out = '';
+  on('soft', redraw);
+  addEventListener('resize', measure);
+  new ResizeObserver(measure).observe(document.body);
+  measure();
+  // 途中から開いた時は、そこまでの照明を先に点けておく
+  if (scrollY > 40) release();
+}

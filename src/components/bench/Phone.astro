@@ -1,0 +1,43 @@
+---
+---
+
+<div class="phone-bench" data-phone data-plugin="on">
+  <div class="phone-bench__top">
+    <label class="switch"><input type="checkbox" role="switch" checked data-plugin-switch /><i></i><span>プラグインを入れる</span></label>
+    <p data-phone-say role="status">入力欄をタップ。オンとオフで比べよう</p>
+  </div>
+  <div class="phone" data-device>
+    <div class="phone__screen" data-screen>
+      <div class="phone__app" data-app>
+        <aside class="phone__side" id="phone-side" data-side>
+          <strong>あなたの寄り道</strong>
+          <ul data-sessions><li>まだありません</li></ul>
+        </aside>
+        <div class="phone__main">
+          <div class="phone__title">レンダラーのテスト</div>
+          <div class="phone__talk">
+            <p class="me">テストを流して、落ちたら直して</p>
+            <p>テストを実行しました。すべて通っています。変更したファイルはありません。</p>
+            <p class="me">ありがとう</p>
+          </div>
+        </div>
+        <div class="phone__right"><strong>差分</strong><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <button class="phone__veil" type="button" tabindex="-1" aria-hidden="true" data-veil></button>
+      <button class="phone__fab" type="button" aria-label="見本のサイドバー" aria-expanded="false" aria-controls="phone-side" data-fab><i></i></button>
+      <button class="phone__composer" type="button" aria-expanded="false" data-composer>メッセージを入力</button>
+      <div class="phone__keys" aria-hidden="true">
+        {[10, 9, 9, 5].map((n) => <div>{Array.from({ length: n }, () => <i />)}</div>)}
+      </div>
+    </div>
+    <span class="phone__out" aria-hidden="true"></span>
+    <span class="phone__plan" aria-hidden="true">プラグインを外すと、ここまではみ出します</span>
+  </div>
+  <p class="bench__note phone-bench__note">
+    見本です。<span class="js-only">左上を押すと、見つけた寄り道が並びます。</span>
+  </p>
+</div>
+
+<script>
+  import '../../scripts/phone.ts';
+</script>

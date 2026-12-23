@@ -1,0 +1,90 @@
+# zrg.jp
+
+Zigzag Runtime Garage（ZRG）のサイトです。[Astro](https://astro.build/) で静的な HTML を書き出し、Cloudflare Workers の静的アセットとして配信します。サーバーで動くプログラムはありません。
+
+## 動かす
+
+Node.js 22.23.4 以降を使います。
+
+```sh
+npm ci
+npm run build
+npm run preview   # http://localhost:4517
+```
+
+`npm run preview` は書き出した `dist/` を Astro のプレビューサーバーで配信します。404 ページと表示を確かめられます（`public/_headers` のヘッダーは Cloudflare へ配信したときに付きます）。書きながら見るときは `npm run dev`、Cloudflare の配信物としてまとめるときは `cf build` を使います。`cf dev` は `astro dev` を起動します。
+
+## 配信
+
+Cloudflare Workers の静的アセットとして配信します。認証（`cf auth login` または `CLOUDFLARE_API_TOKEN`）を済ませてから実行します。
+
+```sh
+npm run deploy          # cf deploy（本番へ配信）
+cf deploy --dry-run     # ビルドと配信内容の確認だけ
+```
+
+## 直す場所
+
+| 変えたいもの | ファイル |
+|---|---|
+| サイト名、説明、GitHub と X のリンク、Work の一覧 | `src/data/site.ts` |
+| 記事 | `src/content/notes/` に `.md` か `.mdx` を置く |
+| 色（昼、夜、まっすぐな時）、文字、レールと球 | `src/styles/global.css`。区画の色は先頭の `--c-*` |
+| 各部の見た目 | `src/styles/race.css`（レース）、`sections.css`（トップの各区画）、`pages.css`（記事と 404） |
+| 寄り道の一覧（部品箱と作業日報） | `src/lib/detours.ts` |
+| セキュリティヘッダー | `public/_headers` |
+| 配信の設定 | `cloudflare.config.ts` |
+
+記事の先頭には次の項目を書きます。`draft: true` を足すと公開しません。
+
+```yaml
+---
+title: 記事の題
+description: 一覧に出る説明
+date: 2026-12-23
+---
+```
+
+Work を増やすときは、`src/data/site.ts` の `works` に足し、実演を `src/components/bench/` に作って `src/pages/index.astro` の `benches` に、区画の色を `src/data/zones.ts` に登録します。球の進む向きは、並び順から自動で決まります。
+
+## 仕掛け
+
+主役のレールの形、折れ尺の言葉、見つけた寄り道、歯車の回転、昼夜を `src/scripts/garage.ts` に集めています。仕掛けは互いを直接呼ばず、ここの状態を変え、ここの知らせを聞きます（[ADR-20261223-1216](docs/adr/20261223-1216-page-follows-the-rail.md)）。
+
+| 仕掛け | 本体 | 変えるもの、聞くもの |
+|---|---|---|
+| 寄り道レースの計算 | `src/lib/track.ts` | なし（純粋な計算） |
+| 寄り道レースの描画（3D と図）、壁の道具 | `src/scripts/race/` | 形を変える。鐘で衝撃を送る |
+| 区画の境目、球の道、照明 | `src/scripts/line.ts`、`src/lib/curve.ts`、`src/lib/route.ts` | 形を変える、聞く。球が届いたことを知らせる |
+| 見出しの文字 | `src/scripts/letters.ts` | 形、衝撃、照明を聞く |
+| 折れ尺 | `src/scripts/ruler.ts` | 言葉を変える。測る時に形を聞く |
+| 歯車 | `src/scripts/gears.ts`、`src/lib/gears.ts` | 回転を変える、聞く |
+| 天体模型 | `src/scripts/orrery.ts` | 回転、形（輪の傾き）、昼夜を聞く |
+| スマホ、横からの質問、字形 | `src/scripts/phone.ts`、`btw.ts`、`glyphs.ts` | 寄り道と記録を聞く |
+| 部品箱と、ぶちまける球 | `src/scripts/box.ts`、`balls.ts` | 寄り道を聞く |
+| 作業日報 | `src/scripts/report.ts` | すべて聞く |
+| シャッターとスプレー | `src/scripts/shutter.ts` | 昼夜を変える。言葉を聞く |
+| 記事の読み進み、記事の中のレース、404 | `src/scripts/reader.ts`、`derby.ts`、`lost.ts` | 寄り道を知らせる |
+| 音（すべてその場で合成） | `src/scripts/sound.ts` | つまみの高さが音の高さになる |
+
+動きは `src/scripts/ticker.ts` の 1 本のタイマーで進め、動くものがなければ止まります。
+
+動きを減らす設定では、球を転がす代わりに 0.1 秒ごとの位置を 1 枚で見せ、照明ははじめから全部点けます。WebGL が使えない環境では、レースを SVG で、天体模型を実物の画像で表示します。スクリプトが動かない環境でも、文章とリンクはすべて読めます。
+
+## 確かめる
+
+```sh
+npm run check          # 型
+npm test               # レースと、球の道などの計算
+npm run test:browser   # 実ブラウザー（build と preview を済ませてから）
+```
+
+`npm run test:browser -- pc1440` のように名前の一部を渡すと、その組だけを動かします。`public/_headers` の CSP を付けて開くので、本番で止められるスクリプトやスタイルもここで見つかります。結果の画像は `tmp/screenshots/` に入ります。ブラウザーがないときは `npx playwright install chromium` で入れます。
+
+## 作り直すもの
+
+- `public/og.png`: `npm run og`
+- `src/data/glyphs.json`: `scripts/make-glyphs.mjs` の先頭に手順があります
+- `src/assets/noto-sans-sc-subset.woff2`: 記事を足して漢字が増えたら、ビルドの後に `node scripts/make-sc-font.mjs`
+
+設計の判断は [docs/adr](docs/adr/README.md) に、ほかから使わせてもらったものは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。

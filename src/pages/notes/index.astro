@@ -1,0 +1,17 @@
+---
+import Letters from '../../components/Letters.astro';
+import NoteList from '../../components/NoteList.astro';
+import Base from '../../layouts/Base.astro';
+import { publishedNotes } from '../../lib/notes.ts';
+const notes = await publishedNotes();
+---
+
+<Base title="Notes" description="ZRG で調べたことと試したことのメモ。">
+  <div class="wrap page">
+    <header class="head">
+      <Letters tag="h1" lines="Notes" />
+      <p>調べたことと試したことのメモ</p>
+    </header>
+    <NoteList notes={notes} level="h2" />
+  </div>
+</Base>

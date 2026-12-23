@@ -1,0 +1,43 @@
+---
+// ADR-20261223-1216
+// 区画の境目。主役のレールと同じ曲線で、前の区画の色を切り取る
+import { abovePath, edgePoints, toPath, type Dir } from '../lib/curve.ts';
+import { KNOB_X, presets, trackFromKnobs, WIDTH } from '../lib/track.ts';
+interface Props {
+  above: string;
+  dir: Dir;
+}
+const { above, dir } = Astro.props;
+const track = trackFromKnobs(presets.zigzag);
+const points = edgePoints(track, dir, 0.028);
+const rail = toPath(points, 1000, 100);
+const pegs = KNOB_X.map((x) => points[Math.round((x / WIDTH) * (points.length - 1))]);
+const box = { viewBox: '0 0 1000 100', preserveAspectRatio: 'none', 'aria-hidden': true } as const;
+---
+
+<div class="edge" data-edge={dir} data-above={above}>
+  <svg {...box}>
+    <path class="edge__above" d={abovePath(points, 1000, 100)}></path>
+    <path class="rail rail--shadow" data-rail d={rail}></path>
+    <path class="rail rail--tie" data-rail d={rail}></path>
+    <path class="rail rail--case" data-rail d={rail}></path>
+    <path class="rail rail--core" data-rail d={rail}></path>
+  </svg>
+  <svg {...box} class="edge__paint" data-paint>
+    <path class="rail rail--paint" data-rail d={rail}></path>
+    <path class="rail rail--shine" data-rail d={rail}></path>
+  </svg>
+  <svg {...box}>
+    {
+      pegs.map((p) => {
+        const d = `M${(p.x * 1000).toFixed(1)} ${(p.y * 100).toFixed(1)}h.01`;
+        return (
+          <g data-peg>
+            <path class="peg" d={d} />
+            <path class="peg peg--cap" d={d} />
+          </g>
+        );
+      })
+    }
+  </svg>
+</div>

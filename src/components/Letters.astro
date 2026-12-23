@@ -1,0 +1,27 @@
+---
+// 1 文字ずつ動かせる見出し。読み上げと検索には、分ける前の文を渡す
+import { letters, phrases } from '../lib/phrase.ts';
+interface Props {
+  tag: 'h1' | 'h2' | 'h3';
+  /** 改行したい所で分けた文 */
+  lines: string | string[];
+  id?: string;
+  class?: string;
+  /** レールの形に合わせて文字がずれる量（em） */
+  amp?: number;
+  /** レールがまっすぐな間だけ見せる、別の文 */
+  straight?: string[];
+}
+const { tag: Tag, lines, id, class: name, amp = 0.2, straight } = Astro.props;
+const rows = Array.isArray(lines) ? lines : [lines];
+---
+
+<Tag id={id} class:list={['letters', name]} data-letters={amp} data-straight={straight?.join('\n')} aria-label={rows.join('')}>
+  {
+    rows.map((row) => (
+      <span class="letters__row" aria-hidden="true">
+        {phrases(row).map((p) => (p.trim() ? <span class="letters__word">{letters(p).map((c) => <i>{c}</i>)}</span> : ' '))}
+      </span>
+    ))
+  }
+</Tag>

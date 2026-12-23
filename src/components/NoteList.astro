@@ -1,0 +1,48 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import { knobsFromText, toPath, trackFromText } from '../lib/curve.ts';
+import { isoDate, showDate } from '../lib/notes.ts';
+import { END_Y, heightAt, KNOB_X, START_Y, WIDTH } from '../lib/track.ts';
+interface Props {
+  notes: CollectionEntry<'notes'>[];
+  /** 一覧の見出しの階層 */
+  level?: 'h2' | 'h3';
+}
+const { notes, level: Heading = 'h3' } = Astro.props;
+const curve = (id: string) => {
+  const track = trackFromText(id);
+  return toPath(
+    Array.from({ length: 49 }, (_, i) => ({ x: i / 48, y: (START_Y - heightAt(track, (WIDTH * i) / 48)) / (START_Y - END_Y) })),
+    240,
+    88,
+  );
+};
+const pegs = (id: string) => knobsFromText(id).map((y, i) => ({ x: (KNOB_X[i] / WIDTH) * 240, y: ((START_Y - y) / (START_Y - END_Y)) * 88 }));
+---
+
+<ul class="notes">
+  {
+    notes.map((n) => (
+      <li data-note={n.id}>
+        <svg class="notes__rail" viewBox="-20 -26 280 156" aria-hidden="true">
+          <path class="n-rail" d={curve(n.id)} />
+          {pegs(n.id).map((p) => (
+            <circle class="n-peg" cx={p.x.toFixed(1)} cy={p.y.toFixed(1)} r="6" />
+          ))}
+          <circle class="n-ball" cx="0" cy="-13" r="10" data-note-ball />
+        </svg>
+        <div>
+          <time datetime={isoDate(n.data.date)}>{showDate(n.data.date)}</time>
+          <Heading>
+            <a href={`/notes/${n.id}/`}>{n.data.title}</a>
+          </Heading>
+          <p>{n.data.description}</p>
+        </div>
+      </li>
+    ))
+  }
+</ul>
+
+<script>
+  import '../scripts/note-cards.ts';
+</script>

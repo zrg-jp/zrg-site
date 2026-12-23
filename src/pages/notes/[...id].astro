@@ -1,0 +1,53 @@
+---
+import { render } from 'astro:content';
+import Letters from '../../components/Letters.astro';
+import Base from '../../layouts/Base.astro';
+import { isoDate, publishedNotes, showDate } from '../../lib/notes.ts';
+
+export async function getStaticPaths() {
+  const notes = await publishedNotes();
+  return notes.map((note, i) => ({
+    params: { id: note.id },
+    props: { note, newer: notes[i - 1], older: notes[i + 1] },
+  }));
+}
+const { note, newer, older } = Astro.props;
+const { Content, headings } = await render(note);
+const { title, description, date, updated } = note.data;
+const box = { viewBox: '0 0 1000 100', preserveAspectRatio: 'none', 'aria-hidden': true } as const;
+---
+
+<Base title={title} description={description} type="article">
+  <nav class="reader" data-reader={note.id} aria-label="この記事の章">
+    <svg {...box}>
+      <path class="rail rail--case" data-rail></path>
+      <path class="rail rail--core" data-rail></path>
+    </svg>
+    <svg {...box} data-paint><path class="rail rail--paint" data-rail></path></svg>
+    {headings.filter((h) => h.depth === 2).map((h) => <a href={`#${h.slug}`}><span>{h.text}</span></a>)}
+    <i class="reader__ball" data-reader-ball aria-hidden="true"></i>
+  </nav>
+  <details class="reader__toc wrap" data-reader-toc hidden>
+    <summary>章を選ぶ</summary>
+    <ul>{headings.filter((h) => h.depth === 2).map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ul>
+  </details>
+  <article class="wrap page article" data-article>
+    <header>
+      <Letters tag="h1" lines={title} amp={0.22} />
+      <p>
+        <time datetime={isoDate(date)}>{showDate(date)}</time>
+        {updated && <>（更新 <time datetime={isoDate(updated)}>{showDate(updated)}</time>）</>}
+      </p>
+    </header>
+    <div class="prose"><Content /></div>
+    <nav class="article__next" aria-label="ほかの記事">
+      {newer && <a href={`/notes/${newer.id}/`}>{newer.data.title}</a>}
+      {older && <a href={`/notes/${older.id}/`}>{older.data.title}</a>}
+      <a href="/notes/">すべての記事</a>
+    </nav>
+  </article>
+</Base>
+
+<script>
+  import '../../scripts/reader.ts';
+</script>

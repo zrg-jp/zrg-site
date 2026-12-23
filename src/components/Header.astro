@@ -1,0 +1,27 @@
+---
+import { nav, site } from '../data/site.ts';
+---
+
+<header class="header">
+  <a class="brand" href="/">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M7 9h26L7 31h26"></path></svg>
+    <span>{site.name}</span>
+  </a>
+  <nav>
+    {nav.map((n) => <a href={n.href}>{n.label}</a>)}
+  </nav>
+  <div class="header__tools">
+    <button class="tool" type="button" data-sound aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"
+        ><path d="M4 9.5v5h3.5l5 4v-13l-5 4Z"></path><path class="on" d="M16 9c1.500 1.700 1.500 4.300 0 6M18.500 6.500c3 3.100 3 7.900 0 11"
+        ></path><path class="off" d="m16 9.500 5 5m0-5-5 5"></path></svg
+      >
+      <span>音</span>
+    </button>
+    <button class="tool" type="button" data-shutter-close>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V5h18v15M6 9h12M6 12.500h12M6 16h12"></path></svg>
+      <span>シャッター</span>
+    </button>
+  </div>
+  <span class="pull" data-pull aria-hidden="true"><i>引く</i></span>
+</header>

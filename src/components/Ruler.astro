@@ -1,0 +1,32 @@
+---
+---
+
+<div class="ruler" id="ruler" data-ruler>
+  <canvas role="img" aria-label="入力した文字を 1 文字ずつ節に書いた折れ尺"></canvas>
+  <form class="ruler__form">
+    <div class="field">
+      <label for="ruler-text">折れ尺に書く名前や言葉</label>
+      <input id="ruler-text" type="text" maxlength="18" value="まっすぐじゃなくても先へ進める" autocomplete="off" />
+    </div>
+    <div class="field">
+      <label for="ruler-fold">たたむ</label>
+      <input id="ruler-fold" type="range" min="0" max="100" value="6" />
+    </div>
+    <div class="ruler__buttons">
+      <button class="button" type="button" data-measure>レールを測る</button>
+      <button class="button button--line" type="button" data-save>PNG で保存</button>
+    </div>
+  </form>
+  <p class="ruler__read">
+    <span>道のり <b data-path></b> cm</span>
+    <span>端から端まで <b data-gap></b> cm</span>
+    <span>寄り道率 <b data-rate></b></span>
+  </p>
+  <p class="ruler__note" data-ruler-note role="status">書いた言葉はこのページのどこかに紛れ込む</p>
+</div>
+
+<script>
+  import { need, whenNear } from '../scripts/env.ts';
+  const root = need<HTMLElement>(document, '[data-ruler]');
+  whenNear(root, () => void import('../scripts/ruler.ts').then((m) => m.start(root)));
+</script>

@@ -1,0 +1,1073 @@
+/* 「このページの本文も、簡体字の字形で見る」を入れた時だけ読み込む。中身は漢字だけ */
+@font-face {
+  font-family: 'ZRG Glyph SC';
+  src: url('../assets/noto-sans-sc-subset.woff2') format('woff2');
+  font-display: swap;
+}
+
+/* --- 色。区画（.zone）ごとの色は、いちばん下の data-zone で選ぶ --- */
+:root {
+  color-scheme: light;
+  --c-wall: #ffc420;
+  --c-floor: #e9ecee;
+  --c-booth: #16181b;
+  --c-blue: #1f45d8;
+  --c-teal: #2b665f;
+  --c-yellow: #ffc420;
+  --c-paper: #fbfcfc;
+  --c-ink: #16181b;
+
+  --on-wall: #16181b;
+  --rail: #1f45d8;
+  --rail-idle: #c3cbd1;
+  --rail-case: #fbfcfc;
+  --shade: rgb(10 14 20 / 0.22);
+  --unlit: #0b0e14;
+
+  --ink: #16181b;
+  --soft: #4a5057;
+  --line: #b9c0c5;
+  --panel: #fbfcfc;
+  --floor: #e9ecee;
+  --link: #1f45d8;
+  --red: #d93620;
+  --yellow: #ffc420;
+
+  --display: 'WDXL Lubrifont JP N', 'IBM Plex Sans JP', sans-serif;
+  --body: 'IBM Plex Sans JP', 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'IBM Plex Sans JP', monospace;
+
+  --gutter: clamp(20px, 5vw, 80px);
+  --head: 60px;
+  --ball: 34px;
+  --tube: 44px;
+  /* 球が落ちる筒の通り道 */
+  --lane: max(52px, var(--gutter));
+  --edge: clamp(120px, 13vw, 190px);
+  --radius: 6px;
+  /* 行きすぎてから戻る、ばねの動き */
+  --bounce: linear(0, 0.36 9%, 0.86 20%, 1.13 31%, 1.15 38%, 1.02 55%, 0.98 66%, 1);
+  /* 蛍光灯が 1 度だけまたたいて点く */
+  --flicker: linear(0, 1 14%, 0.35 28%, 1 44%, 1);
+}
+:root[data-light='night'] {
+  color-scheme: dark;
+  --c-wall: #1b2a45;
+  --c-floor: #10151d;
+  --c-booth: #07090d;
+  --c-blue: #14297f;
+  --c-teal: #173f3b;
+  --c-yellow: #33290f;
+  --c-paper: #1a212c;
+  --c-ink: #050709;
+
+  --on-wall: #f3f1e8;
+  --rail: #6d8bff;
+  --rail-idle: #4b5767;
+  --rail-case: #0b0e14;
+  --shade: rgb(0 0 0 / 0.45);
+  --unlit: #000;
+
+  --ink: #eceef0;
+  --soft: #abb4bd;
+  --line: #3b4654;
+  --panel: #1a212c;
+  --floor: #10151d;
+  --link: #ffc420;
+}
+/* レールをまっすぐにしている間は、色も抜ける。赤いつまみだけが残る */
+:root[data-shape='straight'] {
+  --c-wall: #d3d7da;
+  --c-booth: #33373c;
+  --c-blue: #4d555d;
+  --c-teal: #4d555d;
+  --c-yellow: #d3d7da;
+  --rail: #8d979e;
+}
+:root[data-shape='straight'][data-light='night'] {
+  --c-wall: #24282d;
+  --c-booth: #0b0c0e;
+  --c-blue: #2a2f35;
+  --c-teal: #2a2f35;
+  --c-yellow: #24282d;
+}
+
+:root[data-sc] {
+  --body: 'ZRG Glyph SC', 'IBM Plex Sans JP', 'Hiragino Sans', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+[hidden] {
+  display: none !important;
+}
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--head) + 12px);
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  position: relative;
+  display: grid;
+  grid-template: auto 1fr auto / minmax(0, 1fr);
+  min-height: 100svh;
+  margin: 0;
+  overflow-x: clip;
+  background: var(--floor);
+  color: var(--ink);
+  font: 400 1rem/1.85 var(--body);
+  overflow-wrap: anywhere;
+  line-break: strict;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+h1,
+h2,
+h3 {
+  font: 400 1em/1.12 var(--display);
+  text-wrap: balance;
+  word-break: auto-phrase;
+}
+p,
+li {
+  text-wrap: pretty;
+}
+fieldset {
+  border: 0;
+}
+a {
+  color: var(--link);
+  text-underline-offset: 0.25em;
+  text-decoration-thickness: 1px;
+}
+a:hover {
+  text-decoration-thickness: 3px;
+}
+:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 3px;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button,
+label,
+input[type='range'],
+input[type='radio'],
+input[type='checkbox'] {
+  cursor: pointer;
+}
+code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+::selection {
+  background: var(--yellow);
+  color: #16181b;
+}
+.skip {
+  position: fixed;
+  left: 16px;
+  top: -80px;
+  z-index: 60;
+  padding: 10px 18px;
+  background: #ffc420;
+  color: #16181b;
+}
+.skip:focus {
+  top: 8px;
+}
+/* 筒のある側だけ、内容を通り道のぶん内側へ寄せる */
+.wrap {
+  --pl: var(--gutter);
+  --pr: var(--gutter);
+  padding-left: max(var(--pl), calc((100% - 1320px) / 2));
+  padding-right: max(var(--pr), calc((100% - 1320px) / 2));
+}
+[data-lane='left'] .wrap {
+  --pl: calc(var(--lane) + 6px);
+}
+[data-lane='right'] .wrap {
+  --pr: calc(var(--lane) + 6px);
+}
+.wrap .wrap {
+  padding-inline: 0;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* つかんで動かす所では、文字の選択を始めない */
+.race__stage,
+.edge,
+.ruler canvas,
+.gears > svg,
+.orrery__view,
+.phone,
+.glyphs__sheet,
+.lost__play,
+.pull,
+.shutter__door {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* --- 部品 --- */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--zone, var(--floor));
+  font-weight: 600;
+  text-decoration: none;
+  /* 押し込める厚み */
+  box-shadow: 0 5px 0 color-mix(in oklab, var(--ink) 55%, var(--zone, var(--floor)));
+  transition:
+    translate 0.25s var(--bounce),
+    box-shadow 0.25s var(--bounce);
+}
+@media (hover: hover) {
+  .button:hover {
+    translate: 0 -2px;
+    box-shadow: 0 7px 0 color-mix(in oklab, var(--ink) 55%, var(--zone, var(--floor)));
+  }
+}
+.button:active {
+  translate: 0 5px;
+  box-shadow: 0 0 0 color-mix(in oklab, var(--ink) 55%, var(--zone, var(--floor)));
+  transition-duration: 0.05s;
+}
+.button--line {
+  background: var(--zone, var(--floor));
+  color: var(--ink);
+  border: 2px solid var(--ink);
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+input[type='checkbox'],
+input[type='radio'] {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--link);
+}
+input[type='range'] {
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--red);
+}
+/* 工場のトグルスイッチ */
+.switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  font-weight: 600;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+}
+.switch i {
+  flex: none;
+  position: relative;
+  width: 62px;
+  height: 34px;
+  border-radius: 17px;
+  border: 2px solid currentColor;
+  background: rgb(10 14 20 / 0.35);
+  transition: background-color 0.2s;
+}
+.switch i::after {
+  content: '';
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: 24px;
+  border-radius: 50%;
+  background: #fbfcfc;
+  box-shadow: 0 2px 3px rgb(10 14 20 / 0.5);
+  transition: translate 0.35s var(--bounce);
+}
+.switch input:checked + i {
+  background: #ffc420;
+}
+.switch input:checked + i::after {
+  translate: 28px 0;
+}
+.switch input:focus-visible + i {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+
+/* --- ヘッダー。シャッターを巻き取ってある箱 --- */
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px 28px;
+  height: var(--head);
+  padding: 0 var(--gutter);
+  background: #16181b;
+  color: #f3f1e8;
+}
+.header a {
+  color: inherit;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-right: auto;
+  font: 400 1.5rem/1 var(--display);
+  text-decoration: none;
+}
+.brand svg {
+  width: 36px;
+  fill: none;
+  stroke: #ffc420;
+  stroke-width: 6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-dasharray: 90;
+  transition: stroke-dashoffset 0.6s ease-out;
+}
+.brand:hover svg {
+  animation: retrace 0.7s ease-in-out;
+}
+@keyframes retrace {
+  from {
+    stroke-dashoffset: 90;
+  }
+}
+.header nav {
+  display: flex;
+  gap: 24px;
+}
+.header nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  text-decoration: none;
+}
+/* いま球がいる所へ、下線が移る */
+.header nav a::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 4px;
+  height: 4px;
+  border-radius: 2px;
+  background: #ffc420;
+  scale: 0 1;
+  transition: scale 0.35s var(--bounce);
+}
+@media (hover: hover) {
+  .header nav a:hover::after,
+  .header nav a[data-here]::after {
+    scale: 1 1;
+  }
+}
+.header__tools {
+  display: flex;
+  gap: 8px;
+}
+.tool {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: #2b3036;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 0.15s;
+}
+.tool svg {
+  width: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.tool:hover,
+.tool[aria-pressed='true'] {
+  background: #ffc420;
+  color: #16181b;
+}
+.tool[aria-pressed='true'] .off,
+.tool[aria-pressed='false'] .on {
+  display: none;
+}
+.header :focus-visible {
+  outline-color: #ffc420;
+}
+/* シャッターの取っ手 */
+.pull {
+  position: absolute;
+  top: 100%;
+  right: calc(var(--gutter) + 14px);
+  display: grid;
+  place-items: end center;
+  width: 84px;
+  height: 46px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition:
+    translate 0.3s,
+    opacity 0.2s;
+  translate: 0 -4px;
+}
+.pull i {
+  width: 100%;
+  padding: 1px 0 2px;
+  border-radius: 0 0 8px 8px;
+  background: linear-gradient(#8d979e, #dfe4e7 30%, #aab4ba);
+  color: #16181b;
+  font-size: 0.8125rem;
+  font-style: normal;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 4px 6px var(--shade);
+}
+.pull::before {
+  content: '';
+  position: absolute;
+  inset: 0 16px 24px;
+  border: solid #aab4ba;
+  border-width: 0 5px;
+}
+@media (hover: hover) {
+  .pull:hover {
+    translate: 0 4px;
+  }
+}
+.pull[data-up] {
+  translate: 0 -30px;
+  opacity: 0;
+  pointer-events: none;
+}
+html:not(.js) .pull {
+  display: none;
+}
+/* スクリプトなしでは動かない操作部と、空の計器は隠す。本文・作品の説明・静止した見本・リンクは残す */
+html:not(.js) .header__tools,
+html:not(.js) .ruler,
+html:not(.js) .gears__note,
+html:not(.js) .report__grid,
+html:not(.js) .report h3 > span,
+html:not(.js) .report__buttons,
+html:not(.js) .report__note,
+html:not(.js) .orrery__controls,
+html:not(.js) .orrery__command,
+html:not(.js) .orrery .check,
+html:not(.js) .phone-bench__top,
+html:not(.js) .phone__fab,
+html:not(.js) .phone__veil,
+html:not(.js) [data-wipe],
+html:not(.js) .phone__composer,
+html:not(.js) .btw__asks,
+html:not(.js) .btw__panel,
+html:not(.js) .glyphs__chars,
+html:not(.js) .glyphs__page,
+html:not(.js) .glyphs__line,
+html:not(.js) .glyphs__names,
+html:not(.js) .bigbox,
+html:not(.js) [data-derby-go],
+html:not(.js) .js-only {
+  display: none;
+}
+/* スクリプトなしの時だけ出す文 */
+html.js .nojs-only {
+  display: none;
+}
+
+/* --- 区画と、その境目 --- */
+.zone {
+  position: relative;
+  padding-bottom: clamp(56px, 7vw, 108px);
+  overflow-x: clip;
+  background: var(--zone);
+  color: var(--ink);
+}
+.zone,
+.edge__above {
+  transition-property: background-color, fill;
+  transition-duration: 0.55s;
+  transition-timing-function: var(--flicker);
+}
+/* 球が届くまでは、照明が点いていない */
+.js .zone:not([data-live]) {
+  background: color-mix(in oklab, var(--zone) 90%, var(--unlit));
+}
+.edge {
+  position: relative;
+  height: var(--edge);
+  margin-bottom: clamp(16px, 3vw, 44px);
+  touch-action: manipulation;
+}
+.edge.is-held {
+  cursor: ns-resize;
+}
+/* 最初の境目だけに、一度出るヒント */
+.edge__hint {
+  position: absolute;
+  z-index: 3;
+  left: var(--hx, 0);
+  top: var(--hy, 50%);
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  background: #16181b;
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.edge__hint[data-on] {
+  opacity: 1;
+}
+.edge svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  pointer-events: none;
+}
+.edge__above {
+  fill: var(--above);
+}
+.js .edge:not([data-above-live]) .edge__above {
+  fill: color-mix(in oklab, var(--above) 90%, var(--unlit));
+}
+[data-above='wall'] {
+  --above: var(--c-wall);
+}
+[data-above='floor'] {
+  --above: var(--c-floor);
+}
+[data-above='booth'] {
+  --above: var(--c-booth);
+}
+[data-above='blue'] {
+  --above: var(--c-blue);
+}
+[data-above='teal'] {
+  --above: var(--c-teal);
+}
+[data-above='yellow'] {
+  --above: var(--c-yellow);
+}
+[data-above='paper'] {
+  --above: var(--c-paper);
+}
+.rail,
+.peg {
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rail--shadow {
+  stroke: var(--shade);
+  stroke-width: 12;
+  translate: 0 9%;
+}
+.rail--tie {
+  stroke: var(--rail-case);
+  stroke-width: 24;
+  stroke-linecap: butt;
+  stroke-dasharray: 5 27;
+}
+.rail--case {
+  stroke: var(--rail-case);
+  stroke-width: 15;
+}
+.rail--core {
+  stroke: var(--rail-idle);
+  stroke-width: 9;
+}
+/* 球が通った所だけ、色が付く */
+.rail--paint {
+  stroke: var(--rail);
+  stroke-width: 9;
+  transition: stroke 0.4s;
+}
+.rail--shine {
+  stroke: rgb(255 255 255 / 0.45);
+  stroke-width: 2;
+  translate: 0 -1px;
+}
+.peg {
+  stroke: #e23b22;
+  stroke-width: 26px;
+  transition: stroke-width 0.25s var(--bounce);
+}
+.peg--cap {
+  stroke: #dfe4e7;
+  stroke-width: 11px;
+}
+.is-near .peg {
+  stroke-width: 36px;
+}
+.is-near .peg--cap {
+  stroke-width: 15px;
+}
+/* 透明な筒。球はこの中を落ちて、次の境目へ出る */
+.tube {
+  position: absolute;
+  top: calc(var(--edge) * 0.72);
+  bottom: 40px;
+  width: var(--tube);
+  border: 2px solid rgb(255 255 255 / 0.5);
+  border-width: 0 2px;
+  border-radius: 8px;
+  background:
+    linear-gradient(90deg, rgb(255 255 255 / 0.5) 0 3px, transparent 3px) 7px 0 / 100% 100% no-repeat,
+    repeating-linear-gradient(transparent 0 138px, rgb(255 255 255 / 0.55) 138px 144px),
+    linear-gradient(90deg, rgb(10 14 20 / 0.2), rgb(120 132 142 / 0.14) 35%, rgb(10 14 20 / 0.24));
+  pointer-events: none;
+}
+.tube::before {
+  content: '';
+  position: absolute;
+  inset: -4px -6px auto;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #8d979e, #eef1f3 40%, #8d979e);
+}
+[data-lane='left'] > .tube {
+  left: calc((var(--lane) - var(--tube)) / 2);
+}
+[data-lane='right'] > .tube {
+  right: calc((var(--lane) - var(--tube)) / 2);
+}
+.footer > .tube {
+  display: none;
+}
+.ball {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  width: var(--ball);
+  height: var(--ball);
+  border-radius: 50%;
+  background: #e23b22;
+  cursor: pointer;
+  opacity: 0;
+  /* ページの端から端まで動くので、これだけは別の層にして描き直しを減らす */
+  will-change: transform;
+}
+.ball[data-out] {
+  opacity: 1;
+}
+/* 山の上で、いまにも転がりそうに揺れて待つ */
+.ball.is-waiting {
+  animation: sway 0.9s ease-in-out infinite alternate;
+}
+.ball.is-waiting i {
+  animation: tilt 0.9s ease-in-out infinite alternate;
+  animation-composition: add;
+}
+@keyframes sway {
+  from {
+    translate: -5px 1px;
+  }
+  to {
+    translate: 5px 1px;
+  }
+}
+@keyframes tilt {
+  from {
+    rotate: -0.3rad;
+  }
+  to {
+    rotate: 0.3rad;
+  }
+}
+.ball[data-in] {
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.ball::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  translate: 6px 9px;
+  border-radius: 50%;
+  background: var(--shade);
+}
+.ball::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 26%, rgb(255 255 255 / 0.85) 0 6%, transparent 22%),
+    radial-gradient(circle at 40% 36%, transparent 45%, rgb(60 8 0 / 0.55));
+}
+.ball i {
+  position: absolute;
+  inset: 17%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  color: #16181b;
+  font: 400 calc(var(--ball) * 0.5) / 1 var(--display);
+}
+[data-light='night'] .ball::before {
+  translate: 0 0;
+  background: none;
+  box-shadow: 0 0 60px 22px rgb(255 176 110 / 0.4);
+}
+[data-gold] .ball {
+  background: #f2b632;
+}
+
+/* --- 見出しの文字 --- */
+.letters__row {
+  display: block;
+}
+.letters__word {
+  display: inline-block;
+  white-space: nowrap;
+}
+.letters i {
+  display: inline-block;
+  font-style: normal;
+}
+
+/* --- 夜の作業灯 --- */
+.lamp {
+  position: fixed;
+  z-index: 25;
+  top: -420px;
+  left: -420px;
+  width: 840px;
+  height: 840px;
+  background: radial-gradient(closest-side, rgb(255 211 154 / 0.2), rgb(255 211 154 / 0.07) 55%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+[data-light='night'] .lamp[data-on] {
+  opacity: 1;
+}
+
+/* --- 部品箱 --- */
+.parts {
+  position: fixed;
+  z-index: 20;
+  right: 14px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: block;
+  color: #fff;
+  text-decoration: none;
+  filter: drop-shadow(5px 7px 0 var(--shade));
+  transition:
+    translate 0.4s var(--bounce),
+    scale 0.25s var(--bounce);
+}
+@media (hover: hover) {
+  .parts:hover {
+    scale: 1.08;
+  }
+}
+.parts canvas {
+  display: block;
+  width: 88px;
+  height: 84px;
+}
+.parts__count {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  padding: 0 9px;
+  border-radius: 12px;
+  background: #16181b;
+  color: #fff;
+  font-size: 0.8125rem;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.parts__count i {
+  margin-inline: 3px;
+  font-style: normal;
+}
+.parts[data-docked],
+.parts[data-idle],
+.parts[data-shy] {
+  translate: 0 130px;
+  visibility: hidden;
+  transition:
+    translate 0.3s ease-in,
+    visibility 0s 0.3s;
+}
+.toast {
+  position: fixed;
+  z-index: 21;
+  top: calc(var(--head) + 14px);
+  right: 14px;
+  max-width: min(420px, 100vw - 28px);
+  padding: 9px 16px;
+  border-radius: var(--radius);
+  background: #16181b;
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.5;
+  pointer-events: none;
+  opacity: 0;
+  translate: 24px 0;
+  transition:
+    opacity 0.2s,
+    translate 0.4s var(--bounce);
+}
+.toast[data-on] {
+  opacity: 1;
+  translate: 0 0;
+}
+html:not(.js) .parts {
+  display: none;
+}
+.flying {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 40;
+  width: 34px;
+  height: 34px;
+  pointer-events: none;
+}
+
+/* --- 開店。最初の 1 回だけ、シャッターが上がる --- */
+.opening {
+  display: none;
+}
+[data-opening] .opening {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background:
+    repeating-linear-gradient(
+      rgb(255 255 255 / 0.34) 0 3px,
+      rgb(255 255 255 / 0.06) 9px,
+      rgb(20 28 36 / 0.05) 22px,
+      rgb(20 28 36 / 0.3) 33px,
+      rgb(20 28 36 / 0.62) 36px 38px
+    ),
+    #aab4ba;
+  pointer-events: none;
+  animation: raise 0.95s 0.35s linear(0, 0.05 9%, 0.09 15%, 0.3 32%, 0.35 39%, 0.7 62%, 0.76 68%, 1) both;
+}
+.opening svg {
+  width: min(60vw, 420px);
+  fill: none;
+  stroke: #ffc420;
+  stroke-width: 17;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+@keyframes raise {
+  to {
+    translate: 0 -101%;
+  }
+}
+
+/* --- 区画の色。.zone と、その中の文字と線をまとめて決める --- */
+[data-zone='wall'] {
+  --zone: var(--c-wall);
+  --ink: var(--on-wall);
+  --soft: var(--on-wall);
+  --link: var(--on-wall);
+}
+[data-zone='floor'] {
+  --zone: var(--c-floor);
+}
+[data-zone='paper'] {
+  --zone: var(--c-paper);
+}
+[data-zone='booth'],
+[data-zone='ink'] {
+  --ink: #f3f1e8;
+  --soft: #b9c2ca;
+  --line: #454d55;
+  --link: #ffc420;
+  --panel: #23272c;
+}
+[data-zone='booth'] {
+  --zone: var(--c-booth);
+}
+[data-zone='ink'] {
+  --zone: var(--c-ink);
+}
+[data-zone='blue'],
+[data-zone='teal'] {
+  --ink: #fff;
+  --soft: #e6ebff;
+  --line: rgb(255 255 255 / 0.4);
+  --link: #fff;
+  --panel: rgb(255 255 255 / 0.12);
+}
+[data-zone='blue'] {
+  --zone: var(--c-blue);
+}
+[data-zone='teal'] {
+  --zone: var(--c-teal);
+}
+[data-zone='yellow'] {
+  --zone: var(--c-yellow);
+  --soft: var(--ink);
+  --line: color-mix(in oklab, var(--ink) 45%, var(--zone));
+  --link: var(--ink);
+}
+
+@media (max-width: 760px) {
+  :root {
+    --head: 54px;
+    --gutter: 18px;
+    --ball: 26px;
+    --tube: 32px;
+    --lane: 44px;
+    --edge: 124px;
+  }
+  .header {
+    gap: 6px;
+    padding: 0 8px 0 12px;
+  }
+  .brand {
+    margin-right: 2px;
+  }
+  .brand span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .brand svg {
+    width: 30px;
+  }
+  .header nav {
+    flex: 1;
+    justify-content: space-around;
+    gap: 4px;
+    font-size: 0.9375rem;
+  }
+  .header__tools {
+    gap: 6px;
+  }
+  .tool {
+    width: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+  .tool span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .pull {
+    right: 8px;
+    width: 72px;
+    height: 40px;
+  }
+  .rail--shadow {
+    stroke-width: 9;
+  }
+  .rail--tie {
+    stroke-width: 18;
+    stroke-dasharray: 4 18;
+  }
+  .rail--case {
+    stroke-width: 12;
+  }
+  .rail--core,
+  .rail--paint {
+    stroke-width: 7;
+  }
+  .peg {
+    stroke-width: 22px;
+  }
+  .peg--cap {
+    stroke-width: 9px;
+  }
+  .parts {
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .parts canvas {
+    width: 58px;
+    height: 55px;
+  }
+  .parts__count {
+    top: -4px;
+    font-size: 0.75rem;
+    line-height: 22px;
+    padding: 0 8px;
+  }
+  .toast {
+    font-size: 0.875rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    animation-delay: 0s !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}

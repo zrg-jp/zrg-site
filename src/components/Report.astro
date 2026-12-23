@@ -1,0 +1,56 @@
+---
+// 作業日報。このページで起きたことを 1 枚にまとめる
+import { toPath } from '../lib/curve.ts';
+import { detours } from '../lib/detours.ts';
+import Letters from './Letters.astro';
+---
+
+<div class="report" id="log" data-report>
+  <div class="report__sheet">
+    <span class="report__clip" aria-hidden="true"></span>
+    <header>
+      <Letters tag="h2" lines="作業日報" amp={0.16} />
+      <p><time data-today></time><span>当番 <b data-duty>通りすがりの人</b></span></p>
+    </header>
+    <div class="report__grid">
+      <section>
+        <h3>レールの形</h3>
+        <svg viewBox="-8 -10 316 170" aria-hidden="true">
+          <path class="r-straight" d={toPath([{ x: 0, y: 0 }, { x: 1, y: 1 }], 300, 110)}></path>
+          <path class="r-mine" data-r="mine"></path>
+        </svg>
+        <p data-r-text="rail"></p>
+      </section>
+      <section>
+        <h3>読んだ道のり</h3>
+        <svg class="report__walk" viewBox="0 0 600 260" preserveAspectRatio="none" aria-hidden="true">
+          <path class="r-straight" data-r="direct"></path>
+          <path class="r-mine" data-r="walk"></path>
+        </svg>
+        <p data-r-text="walk">このページを上へ下へと読んだ道のりを、線にしています。</p>
+      </section>
+    </div>
+    <h3>見つけた寄り道 <span><b data-r-count>0</b> / {detours.length}</span></h3>
+    <ul class="report__list">
+      {
+        detours.map((d) => (
+          <li data-detour={d.id}>
+            <i aria-hidden="true" />
+            <a href={d.where} data-todo class:list={{ 'js-only': 'needsScript' in d }}>{d.todo}</a>
+            {'needsScript' in d && <span class="nojs-only">{d.todo}</span>}
+            <span data-done hidden>{d.done}</span>
+          </li>
+        ))
+      }
+    </ul>
+    <div class="report__buttons">
+      <button class="button" type="button" data-report-save>日報を PNG で保存</button>
+      <button class="button button--line" type="button" data-report-clear>記録を消す</button>
+    </div>
+    <p class="report__note">記録はこのブラウザの中だけ</p>
+  </div>
+</div>
+
+<script>
+  import '../scripts/report.ts';
+</script>

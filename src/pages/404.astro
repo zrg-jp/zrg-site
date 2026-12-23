@@ -1,0 +1,34 @@
+---
+import Letters from '../components/Letters.astro';
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="ページが見つかりません" description="お探しのページは見つかりませんでした。" noindex>
+  <div class="wrap page lost">
+    <div class="lost__play" data-lost>
+      <svg viewBox="0 0 860 330" aria-hidden="true">
+        <path class="lost__case" d="M20 50 170 230 300 90 410 170"></path>
+        <path class="lost__case" d="M600 230 840 270"></path>
+        <path class="lost__rail" d="M20 50 170 230 300 90 410 170"></path>
+        <path class="lost__rail" d="M600 230 840 270"></path>
+        <path class="lost__gap" d="M410 170 600 230"></path>
+        <g class="lost__piece" data-piece transform="translate(430 268) rotate(-14)">
+          <path class="lost__hit" d="M0 0H199"></path>
+          <path class="lost__case" d="M0 0H199"></path>
+          <path class="lost__rail" d="M0 0H199"></path>
+          <circle cx="0" cy="0" r="10"></circle>
+          <circle cx="199" cy="0" r="10"></circle>
+        </g>
+        <circle class="lost__ball" data-lost-ball cx="34" cy="38" r="18"></circle>
+      </svg>
+    </div>
+    <p class="lost__code">404　ページが見つかりません</p>
+    <Letters tag="h1" lines={['レールが', '外れてます']} amp={0.2} />
+    <p data-lost-say role="status">はめ直せばたぶん通れます</p>
+    <p class="lost__ways"><a class="button" href="/" data-lost-home>トップへ戻る</a> <a class="button button--line" href="/notes/">Notes を見る</a></p>
+  </div>
+</Base>
+
+<script>
+  import '../scripts/lost.ts';
+</script>

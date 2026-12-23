@@ -1,0 +1,140 @@
+---
+import Btw from '../components/bench/Btw.astro';
+import Glyphs from '../components/bench/Glyphs.astro';
+import Orrery from '../components/bench/Orrery.astro';
+import Phone from '../components/bench/Phone.astro';
+import Gears from '../components/Gears.astro';
+import Letters from '../components/Letters.astro';
+import NoteList from '../components/NoteList.astro';
+import Race from '../components/Race.astro';
+import Report from '../components/Report.astro';
+import Ruler from '../components/Ruler.astro';
+import Zone from '../components/Zone.astro';
+import { links, works } from '../data/site.ts';
+import { benchColor, flip } from '../data/zones.ts';
+import Base from '../layouts/Base.astro';
+import type { Dir } from '../lib/curve.ts';
+import { publishedNotes } from '../lib/notes.ts';
+
+const benches = { orrery: Orrery, phone: Phone, btw: Btw, glyphs: Glyphs };
+const notes = (await publishedNotes()).slice(0, 5);
+
+// 球はヒーローの右端から落ちてきて、区画ごとに向きを変えながら下りる
+let above = 'floor';
+let dir: Dir = 'left';
+const workZones = works.map((w) => {
+  const zone = { above, dir: flip(dir), color: benchColor[w.bench] };
+  above = zone.color;
+  dir = zone.dir;
+  return { ...w, zone, Bench: benches[w.bench] };
+});
+const noteDir = flip(dir);
+const linkDir = flip(noteDir);
+---
+
+<Base home footer={{ above: 'wall', dir: flip(linkDir) }}>
+  <Race />
+
+  <Zone id="about" color="floor" above="wall" dir="left" labelledby="about-title">
+    <div class="wrap about">
+      <Letters tag="h2" id="about-title" lines={['いろいろやる', '遊び場です']} />
+      <p>
+        Zigzag Runtime Garage は気になったことを調べたり作ったり試したりする遊び場です。思いついたツールや実験メモを気ままに並べています。
+      </p>
+    </div>
+    <Ruler />
+    <div class="wrap"><Gears /></div>
+  </Zone>
+
+  <section id="work" aria-labelledby="work-title">
+    {
+      workZones.map(({ zone, Bench, ...w }, i) => (
+        <Zone
+          tag="article"
+          id={`work-${w.name}`}
+          class={`work work--${w.bench}`}
+          color={zone.color}
+          above={zone.above}
+          dir={zone.dir}
+          labelledby={`name-${w.name}`}
+        >
+          <div class="wrap">
+            {i === 0 && (
+              <header class="head">
+                <Letters tag="h2" id="work-title" lines="Work" />
+                <p>いま置いてある {works.length} つ<span class="js-only"> — その場で触れます</span></p>
+                <noscript><p>JavaScript をオンにすると、見本をその場で触れます。</p></noscript>
+              </header>
+            )}
+            <div class="work__title">
+              <Letters tag="h3" id={`name-${w.name}`} lines={w.name} amp={0.26} />
+              <p>{w.lead}</p>
+            </div>
+            <div class="work__body">
+              <div class="work__bench">
+                <Bench />
+              </div>
+              <div class="work__text">
+                <p>{w.body}</p>
+                <ul>
+                  {w.features.map((f) => (
+                    <li>{f}</li>
+                  ))}
+                </ul>
+                <dl>
+                  <div>
+                    <dt>必要なもの</dt>
+                    <dd>{w.needs}</dd>
+                  </div>
+                  <div>
+                    <dt>言語</dt>
+                    <dd>{w.languages}</dd>
+                  </div>
+                  <div>
+                    <dt>ライセンス</dt>
+                    <dd>{w.license}</dd>
+                  </div>
+                </dl>
+                <a class="button" href={w.href}>
+                  GitHub で見る<span class="sr">（{w.name}）</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </Zone>
+      ))
+    }
+  </section>
+
+  <Zone id="notes" color="paper" above={above} dir={noteDir} labelledby="notes-title">
+    <div class="wrap">
+      <header class="head">
+        <Letters tag="h2" id="notes-title" lines="Notes" />
+        <p>調べたことと試したことのメモ</p>
+      </header>
+      <NoteList notes={notes} />
+      <a class="button button--line" href="/notes/">すべての記事</a>
+    </div>
+  </Zone>
+
+  <Zone id="links" color="wall" above="paper" dir={linkDir} labelledby="links-title">
+    <div class="wrap">
+      <h2 id="links-title" class="sr">Links</h2>
+      <ul class="links">
+        {
+          Object.values(links).map((l) => (
+            <li>
+              <a href={l.href}>
+                <i aria-hidden="true" />
+                <span>{l.label}</span>
+                <b>{l.handle}</b>
+                <small>{l.note}</small>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <Report />
+    </div>
+  </Zone>
+</Base>

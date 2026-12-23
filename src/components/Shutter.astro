@@ -1,0 +1,45 @@
+---
+import { site } from '../data/site.ts';
+const cans = [
+  { value: '#e23b22', label: '赤' },
+  { value: '#1f45d8', label: '青' },
+  { value: '#ffc420', label: '黄' },
+  { value: '#fbfcfc', label: '白' },
+];
+---
+
+<dialog class="shutter" data-shutter aria-labelledby="shutter-title">
+  <div class="shutter__door">
+    <div class="shutter__sign" aria-hidden="true">
+      <svg viewBox="0 0 120 100"><path d="M18 18h84L18 82h84"></path></svg>
+      <span>{site.name}</span>
+      <b data-stencil></b>
+    </div>
+    <canvas></canvas>
+    <div class="shutter__slats"></div>
+    <div class="shutter__foot">
+      <h2 id="shutter-title">シャッターを下ろしました</h2>
+      <p>スプレーで落書きできます。上げると、昼と夜が入れ替わります。</p>
+      <div class="shutter__tools">
+        <fieldset>
+          <legend class="sr">スプレーの色</legend>
+          {
+            cans.map((c, i) => (
+              <label class="can">
+                <input type="radio" name="can" value={c.value} checked={i === 0} />
+                <svg viewBox="0 0 24 34" aria-hidden="true">
+                  <path class="can__cap" d="M9 1h6v5H9z" />
+                  <path class="can__body" d="M4 12c0-4 3-5 8-5s8 1 8 5v21H4z" />
+                </svg>
+                <span>{c.label}</span>
+              </label>
+            ))
+          }
+        </fieldset>
+        <button class="button button--line" type="button" data-wipe>落書きを消す</button>
+        <button class="button" type="button" data-shutter-open autofocus>シャッターを上げる</button>
+      </div>
+    </div>
+    <span class="shutter__bar" data-lift aria-hidden="true"></span>
+  </div>
+</dialog>

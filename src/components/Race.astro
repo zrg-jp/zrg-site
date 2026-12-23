@@ -1,0 +1,113 @@
+---
+// ADR-20261223-0447
+import { toPath } from '../lib/curve.ts';
+import { heightAt, KNOB_X, MAX_Y, MIN_Y, presets, START_Y, END_Y, straightTrack, trackFromKnobs, WIDTH } from '../lib/track.ts';
+import { px, py, trackPath, VIEW } from '../scripts/race/svg-view.ts';
+import Letters from './Letters.astro';
+
+const names = [
+  { value: 'straight', label: 'まっすぐ' },
+  { value: 'zigzag', label: 'ジグザグ' },
+  { value: 'dive', label: '急降下' },
+  { value: 'cycloid', label: '最速の曲線' },
+] as const;
+const icon = (name: keyof typeof presets) => {
+  const t = trackFromKnobs(presets[name]);
+  return toPath(
+    Array.from({ length: 25 }, (_, i) => ({ x: i / 24, y: (MAX_Y - heightAt(t, (WIDTH * i) / 24)) / MAX_Y })),
+    54,
+    24,
+  );
+};
+const tools = [
+  { id: 'spanner', label: 'ゆるめる', hint: 'スパナ。レールが勝手な形になる' },
+  { id: 'driver', label: '締める', hint: 'ドライバー。つまみを 1 つ調整して、少し早くする' },
+  { id: 'tape', label: '形を残す', hint: 'テープ。いまの形を壁に貼って、次の形と比べる' },
+];
+const first = presets.zigzag;
+---
+
+<section class="race" id="race" data-race aria-labelledby="hero-title">
+  <canvas class="race__canvas" aria-hidden="true"></canvas>
+  <div class="race__head" data-head>
+    <Letters tag="h1" id="hero-title" lines={['寄り道から', 'おもしろいものを']} straight={['たまには', 'まっすぐも']} amp={0.34} />
+    <p>調べる・つくる・試す<span class="js-only"><br />赤いつまみを上下に。<br />ページごと曲がります</span></p>
+  </div>
+  <div class="race__stage" data-stage>
+    <svg
+      data-svg-view
+      viewBox={`${VIEW.left} ${VIEW.top} ${VIEW.width} ${VIEW.height}`}
+      role="img"
+      aria-label="左上から右下へ、まっすぐな白いレールと、曲げられる青いレールが並んでいる"
+    >
+      <path class="s-ghost" data-svg="ghost"></path>
+      <path class="s-straight-under" d={trackPath(straightTrack())} transform="translate(0 4)"></path>
+      <path class="s-straight" d={trackPath(straightTrack())}></path>
+      <path class="s-mine" data-svg="mine" d={trackPath(trackFromKnobs(first))}></path>
+      <path class="s-trail" data-svg="trail"></path>
+      <circle class="s-ball" data-svg="straight-ball" cx="0" cy={py(START_Y) - 8} r="8"></circle>
+      <circle class="s-ball s-ball--mine" data-svg="mine-ball" cx="0" cy={py(START_Y) - 8} r="8"></circle>
+      {KNOB_X.map((x, i) => <circle class="s-knob" data-svg="knob" cx={px(x)} cy={py(first[i])} r="8" />)}
+      <circle class="s-goal" cx={px(WIDTH) + 10} cy={py(END_Y) - 6} r="6"></circle>
+    </svg>
+    {
+      KNOB_X.map((x, i) => (
+        <button
+          class="race__knob"
+          type="button"
+          role="slider"
+          aria-orientation="vertical"
+          aria-label={`レールの高さ、左から ${i + 1} 番目`}
+          aria-valuemin={Math.round(MIN_Y * 100)}
+          aria-valuemax={Math.round(MAX_Y * 100)}
+          aria-valuenow={Math.round(first[i] * 100)}
+          data-knob
+          data-x={x}
+        >
+          <i />
+        </button>
+      ))
+    }
+    <div class="race__tools" data-tools>
+      {
+        tools.map((t) => (
+          <button class="tag" type="button" data-tool={t.id} title={t.hint}>
+            {t.label}
+          </button>
+        ))
+      }
+    </div>
+  </div>
+  <div class="race__panel">
+    <span class="tube" data-first></span>
+    <button class="race__go" type="button" data-go>転がす</button>
+    <fieldset class="race__presets">
+      <legend>青いレールの形</legend>
+      {
+        names.map((n) => (
+          <label>
+            <input type="radio" name="preset" value={n.value} checked={n.value === 'zigzag'} />
+            <svg viewBox="-4 -4 62 32" aria-hidden="true">
+              <path d={icon(n.value)} />
+            </svg>
+            <span>{n.label}</span>
+          </label>
+        ))
+      }
+    </fieldset>
+    <dl class="race__clocks">
+      <div class="is-mine"><dt>青いレール</dt><dd><span data-clock="mine">0.00</span> <i>秒</i></dd></div>
+      <div><dt>まっすぐ</dt><dd><span data-clock="straight">0.00</span> <i>秒</i></dd></div>
+    </dl>
+    <div class="race__say">
+      <p data-verdict role="status">球が転がると、勝ち負けがここに出ます</p>
+      <p data-best class="race__best"></p>
+    </div>
+    <label class="check"><input type="checkbox" data-slow /> ¼ の速さで見る</label>
+    <noscript><p>JavaScript を有効にすると、レールを曲げて球を転がせます。</p></noscript>
+  </div>
+</section>
+
+<script>
+  import '../scripts/race/index.ts';
+</script>

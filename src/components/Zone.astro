@@ -1,0 +1,23 @@
+---
+// 色の付いた 1 区画。上端の境目を球が渡り終えると、照明が点く
+import type { Dir } from '../lib/curve.ts';
+import Edge from './Edge.astro';
+interface Props {
+  tag?: 'section' | 'article' | 'footer';
+  id?: string;
+  /** 区画の色と、1 つ上の区画の色。src/styles/global.css の --c-* に対応する */
+  color: string;
+  above: string;
+  /** 上端の境目を、球がどちらへ転がるか */
+  dir: Dir;
+  labelledby?: string;
+  class?: string;
+}
+const { tag: Tag = 'section', id, color, above, dir, labelledby, class: name } = Astro.props;
+---
+
+<Tag id={id} class:list={['zone', name]} data-zone={color} data-lane={dir} aria-labelledby={labelledby}>
+  <Edge above={above} dir={dir} />
+  <span class="tube" data-tube></span>
+  <slot />
+</Tag>

@@ -1,0 +1,317 @@
+/* --- 記事と 404 --- */
+.page {
+  min-height: 60vh;
+  padding-block: clamp(32px, 6vw, 88px);
+}
+/* 1 行 40 字前後の読みやすい幅で、中央に置く */
+article.article > * {
+  max-width: 48rem;
+  margin-inline: auto;
+}
+article.article > header {
+  margin-bottom: 40px;
+}
+article.article h1 {
+  margin-bottom: 14px;
+  font-size: clamp(2.4rem, 5.4vw, 4.4rem);
+}
+.prose {
+  font-size: 1.0625rem;
+  line-height: 1.95;
+}
+.prose > * + * {
+  margin-top: 1.3em;
+}
+.prose h2 {
+  margin-top: 2em;
+  font-size: clamp(1.7rem, 3vw, 2.3rem);
+  scroll-margin-top: calc(var(--head) + 72px);
+}
+.prose ul,
+.prose ol {
+  padding-left: 1.3em;
+}
+.prose li + li {
+  margin-top: 0.5em;
+}
+.prose pre {
+  padding: 16px 20px;
+  overflow-x: auto;
+  border-radius: var(--radius);
+  background: #16181b;
+  color: #f3f1e8;
+  line-height: 1.7;
+}
+.prose :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: 3px;
+  background: var(--panel);
+}
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  line-height: 1.5;
+}
+.prose th,
+.prose td {
+  padding: 10px 14px 10px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.prose th {
+  border-bottom: 2px solid var(--ink);
+}
+.prose td:not(:first-child),
+.prose th:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.article__next {
+  display: grid;
+  gap: 4px;
+  margin-top: 64px;
+  padding-top: 20px;
+  border-top: 2px solid var(--ink);
+}
+.article__next a {
+  padding: 8px 0;
+}
+
+/* 並べきれない時の目次 */
+.reader__toc {
+  margin-top: 8px;
+}
+.reader__toc summary {
+  min-height: 44px;
+  padding: 10px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+.reader__toc ul {
+  list-style: none;
+}
+.reader__toc a {
+  display: block;
+  padding: 10px 0;
+}
+.reader[data-crowded] a {
+  display: none;
+}
+/* 記事ではシャッターの取っ手を出さない。ヘッダーのボタンで下ろせる */
+body.is-article .pull {
+  display: none;
+}
+
+/* 読み進みを示すレール。章の頭に留め具があり、押すとそこへ移る */
+.reader {
+  position: sticky;
+  top: var(--head);
+  z-index: 10;
+  height: 56px;
+  background: var(--floor);
+}
+.reader svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+}
+.reader .rail--core {
+  stroke-width: 6;
+}
+.reader .rail--paint {
+  stroke-width: 6;
+}
+.reader a {
+  position: absolute;
+  left: -22px;
+  top: -22px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.reader a::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border: 5px solid #e23b22;
+  border-radius: 50%;
+  background: #dfe4e7;
+  transition: scale 0.3s var(--bounce);
+}
+.reader a:hover::before,
+.reader a[data-past]::before {
+  scale: 1.35;
+}
+.reader a span {
+  position: absolute;
+  top: 36px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 2px 10px;
+  border-radius: var(--radius);
+  background: #16181b;
+  color: #fff;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.reader a:hover span,
+.reader a:focus-visible span {
+  opacity: 1;
+}
+.reader__ball {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.9) 0 8%, transparent 30%),
+    radial-gradient(circle at 42% 38%, transparent 45%, rgb(60 8 0 / 0.5)),
+    #e23b22;
+  pointer-events: none;
+}
+
+/* 記事の中のレース */
+.derby {
+  padding: 18px;
+  border-radius: 10px;
+  background: var(--c-paper);
+}
+.derby svg {
+  display: block;
+  width: 100%;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.derby path {
+  stroke-width: 4;
+}
+.derby circle {
+  stroke: #16181b;
+  stroke-width: 1.5;
+}
+.d-0 {
+  stroke: #8d979e;
+  --c: #8d979e;
+}
+.d-1 {
+  stroke: #1f45d8;
+  --c: #1f45d8;
+}
+.d-2 {
+  stroke: #d93620;
+  --c: #d93620;
+}
+.d-3 {
+  stroke: #2b8a7f;
+  --c: #2b8a7f;
+}
+.d-4 {
+  stroke: #d99a00;
+  --c: #d99a00;
+}
+[data-light='night'] .d-1 {
+  stroke: #6d8bff;
+  --c: #6d8bff;
+}
+.derby circle {
+  fill: var(--c);
+}
+.derby td:first-child::before {
+  content: '';
+  display: inline-block;
+  width: 22px;
+  height: 6px;
+  margin-right: 10px;
+  border-radius: 3px;
+  background: var(--c);
+  vertical-align: middle;
+}
+.derby .button {
+  margin: 14px 0 6px;
+}
+.derby tr[data-done] td:last-child {
+  font-weight: 600;
+}
+
+/* 404。外れたレールをつなぐと、球が渡れる */
+.lost__play {
+  position: relative;
+  max-width: 860px;
+}
+.lost svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.lost__code {
+  margin-top: 16px;
+  color: var(--soft);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.lost__case {
+  stroke: var(--c-paper);
+  stroke-width: 20;
+}
+.lost__rail {
+  stroke: var(--rail);
+  stroke-width: 12;
+}
+.lost__gap {
+  stroke: var(--soft);
+  stroke-width: 3;
+  stroke-dasharray: 3 12;
+}
+.lost__piece {
+  cursor: grab;
+  touch-action: none;
+}
+.lost__piece:active {
+  cursor: grabbing;
+}
+.lost__piece .lost__hit {
+  stroke: transparent;
+  stroke-width: 64;
+}
+.lost__piece circle {
+  fill: #dfe4e7;
+  stroke: #e23b22;
+  stroke-width: 7;
+}
+.lost__ball {
+  fill: #e23b22;
+}
+.lost h1 {
+  margin: 16px 0;
+  font-size: clamp(2.2rem, 6vw, 5rem);
+}
+.lost__ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 24px;
+}
+
+@media (max-width: 760px) {
+  .derby {
+    padding: 14px 12px;
+  }
+  .derby td,
+  .derby th {
+    padding-right: 8px;
+    font-size: 0.875rem;
+  }
+}

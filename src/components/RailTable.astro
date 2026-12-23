@@ -1,0 +1,41 @@
+---
+// 記事の表。サイトのレースと同じ関数で、ビルドのたびに計算する。ボタンで 5 本を同時に転がせる
+import { cycloidTrack, detour, END_Y, presets, simulate, START_Y, trackFromKnobs } from '../lib/track.ts';
+import { px, py, trackPath, VIEW } from '../scripts/race/svg-view.ts';
+const rows = [
+  ['まっすぐ', trackFromKnobs(presets.straight)],
+  ['ジグザグ', trackFromKnobs(presets.zigzag)],
+  ['急降下', trackFromKnobs(presets.dive)],
+  ['最速の曲線（つまみ 4 個で近似）', trackFromKnobs(presets.cycloid)],
+  ['最速の曲線（つまみなし）', cycloidTrack()],
+] as const;
+---
+
+<div class="derby" data-derby>
+  <svg viewBox={`${VIEW.left} ${VIEW.top} ${VIEW.width} ${VIEW.height}`} aria-hidden="true">
+    {rows.map(([, track], i) => <path class={`d-${i}`} d={trackPath(track)} />)}
+    {rows.map((_, i) => <circle class={`d-${i}`} data-runner={i} cx={px(0)} cy={py(START_Y) - 8} r="7" />)}
+    <circle class="s-goal" cx={px(3) + 12} cy={py(END_Y) - 8} r="6"></circle>
+  </svg>
+  <button class="button" type="button" data-derby-go>5 本をいっせいに転がす</button>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>レール</th><th>道のり（直線比）</th><th>到着</th></tr></thead>
+      <tbody>
+        {
+          rows.map(([name, track], i) => (
+            <tr class={`d-${i}`}>
+              <td>{name}</td>
+              <td>{detour(track).toFixed(3)} 倍</td>
+              <td>{simulate(track).time!.toFixed(3)} 秒</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  import '../scripts/derby.ts';
+</script>

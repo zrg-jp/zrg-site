@@ -1,0 +1,28 @@
+---
+import type { Dir } from '../lib/curve.ts';
+import { links, nav, site } from '../data/site.ts';
+import Zone from './Zone.astro';
+interface Props {
+  above?: string;
+  dir?: Dir;
+}
+const { above = 'floor', dir = 'right' } = Astro.props;
+---
+
+<Zone tag="footer" class="footer" color="ink" above={above} dir={dir}>
+  <div class="wrap footer__inner">
+    <div class="footer__text">
+      <p class="footer__name">{site.name}<small>{site.short} / zrg.jp</small></p>
+      <nav aria-label="フッター">
+        {nav.map((n) => <a href={n.href}>{n.label}</a>)}
+        {Object.values(links).map((l) => <a href={l.href}>{l.label}</a>)}
+      </nav>
+      <p class="footer__copy">© 2026 {site.name}</p>
+      <p class="footer__note" data-spill-note role="status"></p>
+    </div>
+    <button class="bigbox" type="button" data-spill>
+      <canvas width="240" height="200" aria-hidden="true"></canvas>
+      <span>箱をひっくり返す</span>
+    </button>
+  </div>
+</Zone>
