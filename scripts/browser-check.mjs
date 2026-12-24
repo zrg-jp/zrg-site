@@ -471,6 +471,34 @@ async function journey(t, touch) {
   }
 }
 
+async function rulerRestore(t, animate = false) {
+  const { page } = t;
+  await t.home();
+  await t.show('#ruler');
+  await t.until(() => document.querySelector('[data-gap]').textContent);
+  await page.evaluate(() => document.fonts.ready);
+  const canvas = page.locator('.ruler canvas');
+  const { x, y, height } = await canvas.boundingBox();
+  const from = { x: x + 40, y: y + height / 2 + 30 };
+  const initial = await t.text('[data-gap]');
+  if (animate) await t.drag(line(from, { x: from.x + 265, y: from.y - 120 }, 1));
+  else await t.drag(line(from, { x: from.x + 180, y: from.y + 55 }, 8));
+  const gap = await t.text('[data-gap]');
+  t.ok('左端を曲げて端から端までの長さが変わる', gap !== initial, `${initial} → ${gap} cm`);
+  const image = () => canvas.evaluate((c) => c.toDataURL());
+  const bent = await image();
+  await t.shot('bent');
+  await page.locator('[data-measure]').click();
+  await t.until(() => /レースの計算では/.test(document.querySelector('[data-ruler-note]').textContent));
+  // 同じ曲げ方を再現できるよう、戻すときだけアニメーションを有効にする。
+  if (animate) await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.locator('[data-measure]').click();
+  await t.until((value) => document.querySelector('.ruler canvas').toDataURL() === value, bent, 5000);
+  await t.shot('restored');
+  const restored = await t.text('[data-gap]');
+  t.ok('測定前の折れ尺の形に戻る', restored === gap && (await image()) === bent, `${gap} → ${restored} cm`);
+}
+
 async function ruler(t, touch) {
   const { page } = t;
   await page.addInitScript(probes);
@@ -2328,6 +2356,8 @@ for (const name of ['pc1440', 'pc1024']) jobs.push([`${name}-raceLow`, { ...size
 for (const [name, size] of Object.entries(sizes)) {
   jobs.push([`${name}-raceLayout`, { ...size, webgl: false }, raceLayout]);
 }
+jobs.push(['sp390-rulerRestore', { ...sizes.sp390, webgl: false, calm: true }, rulerRestore]);
+jobs.push(['sp390-rulerRestoreAnimated', { ...sizes.sp390, webgl: false, calm: true }, (t) => rulerRestore(t, true)]);
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);
 jobs.push(['pc1440-raceBest', { ...sizes.pc1440, webgl: false, calm: true }, raceBest]);
