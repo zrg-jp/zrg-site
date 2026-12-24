@@ -164,11 +164,7 @@ function finish() {
           ? '（壁に残した形と同じ速さです）'
           : `（壁に残した形より ${sec(Math.abs(d))} 秒${d > 0 ? '早い' : '遅い'}です）`;
     }
-    if (touched && (!best || time < best)) {
-      best = time;
-      store('best', String(best));
-      log(`自己ベスト ${time.toFixed(3)} 秒を出した`);
-    }
+    if (touched) recordBest(time);
   }
   if (time !== null) {
     if (!isCalm()) view.leave();
@@ -176,6 +172,16 @@ function finish() {
     handover = window.setTimeout(() => emit('goal', null), isCalm() ? 0 : 110);
   }
   showBest();
+}
+
+function recordBest(time: number) {
+  // 別タブの更新と、保存できずこのタブにだけ残った記録の両方を比べる。
+  const saved = Number(recall('best'));
+  if (saved && (!best || saved < best)) best = saved;
+  if (best && time >= best) return;
+  best = time;
+  store('best', String(time));
+  log(`自己ベスト ${time.toFixed(3)} 秒を出した`);
 }
 
 function showBest() {

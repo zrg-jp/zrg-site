@@ -242,6 +242,32 @@ async function race(t) {
   t.ok('ページの境目も、新しい形に曲がる', (await railPath(page)) !== before);
 }
 
+async function raceBest(t) {
+  const { page } = t;
+  await t.home();
+  const other = await page.context().newPage();
+  await other.goto(BASE);
+  await other.waitForSelector('[data-race][data-ready="svg"]');
+  const stored = () => page.evaluate(() => localStorage.getItem('zrg:best'));
+  await other.locator('label:has(input[value="cycloid"])').click();
+  await other.locator('[data-knob]').first().press('ArrowUp');
+  await other.waitForSelector('[data-best]:not(:empty)');
+  const best = await stored();
+  t.ok('最速の曲線を調整した記録が残る', Number(best) > 0, best);
+
+  await page.locator('label:has(input[value="straight"])').click();
+  await page.locator('[data-knob]').first().press('ArrowUp');
+  await t.until(() => document.querySelector('[data-verdict]').textContent.includes('遅れました'));
+  const shown = await t.text('[data-best]');
+  await page.reload();
+  await page.waitForSelector('[data-best]:not(:empty)');
+  const after = await stored();
+  t.ok('遅い記録で別タブの自己ベストを上書きしない', after === best, after);
+  t.ok('ゴール時に別タブの自己ベストを表示する', shown === (await other.textContent('[data-best]')), shown);
+  t.ok('再読み込み後も同じ記録を表示する', shown === (await t.text('[data-best]')));
+  await other.close();
+}
+
 async function raceKeys(t) {
   const { page } = t;
   await t.home();
@@ -2280,6 +2306,7 @@ for (const [name, size] of Object.entries(sizes)) {
 }
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);
+jobs.push(['pc1440-raceBest', { ...sizes.pc1440, webgl: false, calm: true }, raceBest]);
 jobs.push(['pc1440-noStorage', { ...sizes.pc1440, webgl: false }, noStorage]);
 jobs.push(['pc1440-soundStops', { ...sizes.pc1440, webgl: false }, soundStops]);
 jobs.push(['pc1440-glyphFont', { ...sizes.pc1440, webgl: false }, glyphFont]);
