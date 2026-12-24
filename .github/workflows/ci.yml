@@ -10,10 +10,10 @@ on:
 permissions:
   contents: read
 
-# 同じ PR の新しい実行が古い実行を止める。クローズ時も発行中の Preview を止めてから削除する。
+# 同じ PR の新しい実行は古い実行を止める。main の実行は直列化し、進行中の本番配信を止めない。
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CF_SEND_TELEMETRY: "false"
@@ -40,12 +40,67 @@ jobs:
       - name: cf build
         run: npx cf build
       - name: Assets-only を確かめる
-        run: |
+        run: &check-assets-only |
           dir=.cloudflare/output/v1/workers/default
-          extra=$(find "$dir" -mindepth 1 -maxdepth 1 ! -name assets ! -name worker.config.json)
-          if [ -n "$extra" ] || ! jq -e '.assets != null and .entrypoint == null' "$dir/worker.config.json" >/dev/null; then
-            echo "::error::Worker スクリプトが入っています。静的アセットだけの配信を保ってください（ADR-20261223-0446）"
-            echo "$extra"
+          if [ -e dist/.cloudflare/worker ] || [ ! -d "$dir/assets" ] ||
+            ! extra=$(find "$dir" -mindepth 1 -maxdepth 1 ! -name assets ! -name worker.config.json) ||
+            [ -n "$extra" ] || ! jq -e '.assets != null and .entrypoint == null' "$dir/worker.config.json" >/dev/null; then
+            echo "::error::cf build の出力は静的アセットだけにしてください（ADR-20261223-0446）"
+            exit 1
+          fi
+
+  deploy:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - id: gate
+        name: Cloudflare の Secrets を確かめる
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CLOUDFLARE_API_TOKEN と CLOUDFLARE_ACCOUNT_ID が揃っていないため、本番配信を省きました（docs/ci-preview.md）"
+          fi
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - if: steps.gate.outputs.enabled == 'true'
+        run: npm ci
+      - if: steps.gate.outputs.enabled == 'true'
+        run: npm run build
+      - if: steps.gate.outputs.enabled == 'true'
+        name: cf build
+        run: npx cf build
+      - if: steps.gate.outputs.enabled == 'true'
+        name: Assets-only を確かめる
+        run: *check-assets-only
+      - if: steps.gate.outputs.enabled == 'true'
+        name: 本番へ配信する
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # 検査した出力をそのまま配信し、API の応答からは数値のエラーコードだけを出す。
+          errors="$RUNNER_TEMP/cf-deploy-errors.json"
+          if npx cf deploy --prebuilt >/dev/null 2>"$errors"; then
+            echo "本番へ配信しました: https://zrg.jp/"
+          else
+            codes=$(jq -r '.error | [.status, .errors[]?.code] | map(numbers) | join(", ")' "$errors" 2>/dev/null || true)
+            echo "::error::本番配信に失敗しました。HTTP ステータス・Cloudflare エラーコード: ${codes:-取得できませんでした}"
             exit 1
           fi
 

@@ -1,4 +1,4 @@
-# CI と PR のプレビュー
+# CI、PR のプレビュー、本番配信
 
 GitHub Actions（`.github/workflows/ci.yml`）が、次の処理を自動で行います。
 
@@ -7,12 +7,15 @@ GitHub Actions（`.github/workflows/ci.yml`）が、次の処理を自動で行�
 | `verify` | PR の作成・コミット更新・再オープンと `main` への push | `npm ci` → `npm run check` → `npm test` → `npm run build` → `cf build`。`cf build` の出力が Worker スクリプトなしの静的アセットだけであることも確かめます |
 | `preview` | 同じリポジトリの PR の作成・コミット更新・再オープン（`verify` の成功後） | `cf previews deploy` で Cloudflare Workers の Preview（名前は `pr-<PR 番号>`）を作り、URL を PR にコメントします。再 push では同じコメントを更新します |
 | `preview-cleanup` | 同じリポジトリの PR のクローズ・マージ | `cf previews delete` で対象 PR の Preview を削除します。Cloudflare が Preview 不在（HTTP 404、エラーコード `10025`）を返したときは通知して完了します |
+| `deploy` | `main` への push（`verify` の成功後） | `npm ci` → `npm run build` → `cf build` で準備し、静的アセットだけであることを確かめてから `cf deploy --prebuilt` でその出力を [zrg.jp](https://zrg.jp/) へ配信します |
 
-`verify` は Secrets を使わないため、フォークからの PR でも動きます。`preview` と `preview-cleanup` は同じリポジトリの PR に限定し、どちらかの Cloudflare Secret が未設定なら通知を出して発行・削除を省きます。両ジョブのワークフローは PR 番号で同じ concurrency グループを使うため、クローズ時は同じ PR の進行中の CI をキャンセルして削除に進みます。本番への配信（`cf deploy`）は CI では行いません。
+フォークからの PR では、Secrets を使わない `verify` が動きます。`preview`、`preview-cleanup`、`deploy` はスキップされ、Secrets に触れません。同じリポジトリの PR を閉じると、進行中の CI をキャンセルして Preview を削除します。
+
+PR を `main` にマージすると、`push` の CI がマージ後のコミットを検証し、成功後に本番へ配信します。`main` の CI は同時に 1 本だけ実行し、新しい push が来ても実行中の配信はキャンセルしません。待機中の実行は、新しい実行に置き換わる場合があります。`preview`、`preview-cleanup`、`deploy` は Cloudflare の Secret が片方でも未設定なら、通知を出してクラウド操作を省きます。
 
 ## リポジトリの運用
 
-`zrg-jp/zrg-site` は Private リポジトリです。GitHub Actions の `ubuntu-latest` は、1 回 1〜2 分ほどの実行なら、プランに含まれる無料の実行時間に収まる見込みです（含まれる分数はプランで違い、超えると課金されることがあるため、Settings の Billing で使用量を見てください）。発行と削除は、Secrets を守るため `pull_request` イベントで同じリポジトリのブランチからの PR に限ります。
+`zrg-jp/zrg-site` は Public リポジトリです。`main` のルールセットは PR 経由の変更と `verify` の成功を必須にし、force push とブランチの削除を禁止しています。
 
 ## 1 回だけ行う設定
 
@@ -20,10 +23,10 @@ GitHub Actions（`.github/workflows/ci.yml`）が、次の処理を自動で行�
 
 1. Cloudflare ダッシュボードの「My Profile → API Tokens → Create Token」を開き、「Create Custom Token」を選びます。
 2. 権限は Account › Workers Scripts › Edit だけにします。
-3. Account Resources は、このサイトを置くアカウント 1 つだけに絞ります。Zone Resources は不要です。
+3. Account Resources は、このサイトを置くアカウント 1 つだけに絞ります。Zone Resources は初期設定では追加しません。
 4. 作ったトークンの値はこの画面でしか表示されません。次の手順で Secrets に入れるまで、チャットやファイルに貼らないでください。
 
-> 最小の権限は Cloudflare の公式例（Preview の GitHub Actions）にある「Workers Scripts の編集」に合わせています。初回の実行で権限不足と出たら、出た名前の権限だけを足してください。
+> トークンは Cloudflare の Preview 用 GitHub Actions の例に合わせて `Workers Scripts: Edit` だけを付与しています。この権限でカスタムドメイン `zrg.jp` への本番配信までできるかは、自動配信を導入した最初の `main` マージで `deploy` の実行結果とサイトへの反映を確かめます。
 
 ### 2. GitHub の Secrets に登録する
 
@@ -42,17 +45,17 @@ Preview の URL は `<preview 名>-zrg-site.<サブドメイン>.workers.dev` �
 
 次のどちらかを、Preview を使いたい前に 1 回行います。
 
-- この変更を `main` に入れたあと `npm run deploy` を行う。
+- `main` の CI で `deploy` が完了し、設定が反映されたことを確かめる。
 - ダッシュボードの「Workers & Pages → zrg-site → Domains」で、Worker URL の「Preview」を有効にする。
 
 有効になる前の PR では、Preview は作られますが URL は返らず、コメントにその旨が出ます。
 
 ## Preview の性質
 
-- リポジトリが Private でも、Preview の URL を知っていれば誰でも開けます。workers.dev の URL には `X-Robots-Tag: noindex` が付き、検索には載りません。限定したいときは Cloudflare Access で保護します。
+- Preview の URL を知っていれば誰でも開けます。workers.dev の URL には `X-Robots-Tag: noindex` が付き、検索には載りません。限定したいときは Cloudflare Access で保護します。
 - Preview は Worker ごとに 100 個まで（無料プラン）です。超えると最も古く使われた Preview から自動で消えます。同じリポジトリの PR を閉じるかマージすると、自動削除が走ります。手動で削除する場合は `npx cf previews delete pr-<番号> --worker zrg-site` を実行します。手順 1 の最小権限トークンでの実削除は未実測です。導入後の初回マージで `preview-cleanup` の結果を確認してください。
 - `zrg.jp` の本番には影響しません。Preview は本番のドメインへは出ません。
-- Worker スクリプトのない静的アセットだけの構成を保ちます（[ADR-20261223-0446](adr/20261223-0446-static-assets-hosting.md)）。`verify` の「Assets-only を確かめる」が、Worker スクリプトが混じったときに CI を失敗させます。
+- Worker スクリプトのない静的アセットだけの構成を保ちます（[ADR-20261223-0446](adr/20261223-0446-static-assets-hosting.md)）。`verify` と `deploy` は同じ検査を使い、Worker スクリプトが混じったら CI を失敗させます。
 
 ## 外部アクションの固定
 
