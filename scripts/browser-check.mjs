@@ -1069,6 +1069,12 @@ async function report(t) {
     '獲得の直後に消しても、1 秒後まで部品箱・日報・スマホ見本・記録が空のまま',
     (await t.text('[data-count]')) === '0' && (await t.text('[data-r-count]')) === '0' && /まだありません/.test(await t.text('[data-sessions]')) && (await t.found()).length === 0 && (await page.locator('.flying').count()) === 0,
   );
+  await t.show('[data-btw]');
+  await page.locator('[data-ask="next"]').click();
+  await t.until(() => /個まわりました。$/.test(document.querySelector('[data-answer]').textContent));
+  const answer = await t.text('[data-answer]');
+  const count = await t.text('[data-count]');
+  t.ok('初回の質問も寄り道に数え、回答と部品箱が一致する', count === '1' && / 11 個です。いままでに 1 個まわりました。$/.test(answer), `${answer} 部品箱: ${count}`);
   // 11 件の状態で最後の 1 件を獲得し、通知が出ている間に日報を消す。通知・新着の印・箱の表示条件が残らない
   await page.evaluate(() => localStorage.setItem('zrg:found', 'rail,straight,tool,shutter,gear,ruler,orrery,phone,btw,glyph,note'));
   await page.reload();

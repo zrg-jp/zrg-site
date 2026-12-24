@@ -55,6 +55,8 @@ root.querySelectorAll<HTMLButtonElement>('[data-ask]').forEach((button) =>
     question.textContent = button.textContent;
     panel.hidden = false;
     asked.textContent = String(Number(asked.textContent) + 1);
+    // 今回の質問も寄り道に数えてから答える
+    find('btw');
     const text = answers[button.dataset.ask!]();
     if (isCalm()) answer.textContent = text;
     else {
@@ -66,8 +68,6 @@ root.querySelectorAll<HTMLButtonElement>('[data-ask]').forEach((button) =>
         if (i >= text.length) clearInterval(typing);
       }, 30);
     }
-    // 本線の記録には残さない。部品箱に球が入るだけ
-    find('btw');
   }),
 );
 need(root, '[data-close]').addEventListener('click', () => {
