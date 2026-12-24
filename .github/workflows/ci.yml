@@ -103,39 +103,31 @@ jobs:
           fi
           url_of='[.[]? | if type == "string" then . else (.url // empty) end][0] // empty'
           preview_url=$(jq -r ".preview_urls | $url_of" "$RUNNER_TEMP/preview.json")
-          deployment_url=$(jq -r ".deployment_urls | $url_of" "$RUNNER_TEMP/preview.json")
           echo "Preview: ${preview_url:-（URL なし）}"
-          echo "Deployment: ${deployment_url:-（URL なし）}"
-          {
-            echo "preview_url=$preview_url"
-            echo "deployment_url=$deployment_url"
-          } >> "$GITHUB_OUTPUT"
+          echo "preview_url=$preview_url" >> "$GITHUB_OUTPUT"
       - if: steps.gate.outputs.enabled == 'true'
         name: PR にコメントする（既存のコメントを更新）
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PREVIEW_URL: ${{ steps.deploy.outputs.preview_url }}
-          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment_url }}
         run: |
           marker='<!-- zrg-site-preview -->'
+          preview_line="^- https://pr-${PR_NUMBER}-zrg-site[.][a-z0-9-]+[.]workers[.]dev[[:space:]]*$"
           {
-            echo "$marker"
-            echo "### Preview"
-            echo
             if [ -n "$PREVIEW_URL" ]; then
-              echo "- 最新: $PREVIEW_URL"
-              if [ -n "$DEPLOYMENT_URL" ]; then
-                echo "- この push（\`${HEAD_SHA:0:7}\`）: $DEPLOYMENT_URL"
-              fi
+              echo "- $PREVIEW_URL"
             else
+              echo "$marker"
+              echo "### Preview"
+              echo
               echo "Preview は作りましたが、URL が返りませんでした。workers.dev の Preview URL が無効かもしれません（docs/ci-preview.md の手順 3）。"
             fi
           } > "$RUNNER_TEMP/comment.md"
           comment_id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | awk 'NR == 1 { print }')
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and
+              (.body | startswith(\"$marker\") or test(\"$preview_line\"))) | .id" | awk 'NR == 1 { print }')
           if [ -n "$comment_id" ]; then
             gh api --method PATCH "repos/$REPO/issues/comments/$comment_id" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
           else
