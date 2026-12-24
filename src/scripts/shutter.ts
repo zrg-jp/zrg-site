@@ -33,18 +33,23 @@ export function setupShutter() {
     await move.finished;
   }
 
+  let original: HTMLCanvasElement | null = null;
   function fit() {
     const box = canvas.getBoundingClientRect();
     const w = Math.round(box.width * devicePixelRatio);
     const h = Math.round(box.height * devicePixelRatio);
     if (!w || !h || (canvas.width === w && canvas.height === h)) return;
-    // 画面の向きが変わっても、描いたものを残す
-    const old = canvas.width > 1 ? createImageBitmap(canvas) : null;
-    void Promise.resolve(old).then((image) => {
-      canvas.width = w;
-      canvas.height = h;
-      if (image && painted) g.drawImage(image, 0, 0);
-    });
+    // 回転を繰り返してもぼけないよう、次に描くまでは元の絵から拡縮する
+    if (painted && !original) {
+      clearSpray();
+      original = document.createElement('canvas');
+      original.width = canvas.width;
+      original.height = canvas.height;
+      original.getContext('2d')!.drawImage(canvas, 0, 0);
+    }
+    canvas.width = w;
+    canvas.height = h;
+    if (original) g.drawImage(original, 0, 0, w, h);
   }
   const sign = () => (stencil.textContent = name.own);
   on('name', sign);
@@ -179,6 +184,7 @@ export function setupShutter() {
   need(dialog, '[data-wipe]').addEventListener('click', () => {
     g.clearRect(0, 0, canvas.width, canvas.height);
     drips = [];
+    original = null;
     painted = false;
   });
   // 閉じたら（Esc を含む）噴射・滴・描画の予約をまとめて止める
@@ -250,6 +256,7 @@ export function setupShutter() {
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
     if (!painted) log('シャッターに落書きした');
+    original = null;
     painted = true;
     spraying = { ...where(e), still: 0 };
     hiss();
