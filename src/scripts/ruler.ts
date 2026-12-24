@@ -158,14 +158,28 @@ export function start(root: HTMLElement) {
         b.x -= dx * fix;
         b.y -= dy * fix;
       }
-      if (held) pin();
+      if (held) {
+        pin();
+        joints.forEach(keepInside);
+      }
     }
+  }
+  function keepInside(p: Joint) {
+    const edge = unit * 0.2;
+    p.x = Math.min(Math.max(p.x, edge), width - edge);
+    p.y = Math.min(Math.max(p.y, edge), height - edge);
   }
   function pin() {
     const a = joints[held!.index];
     const b = joints[held!.index + 1];
-    const dx = held!.to.x - (a.x + (b.x - a.x) * held!.along);
-    const dy = held!.to.y - (a.y + (b.y - a.y) * held!.along);
+    // つまんだ節は両端が収まるところまで、長さを変えずにずらす
+    const edge = unit * 0.2;
+    const shift = (from: number, to: number, target: number, size: number) => {
+      const delta = target - (from + (to - from) * held!.along);
+      return Math.min(size - edge - Math.max(from, to), Math.max(edge - Math.min(from, to), delta));
+    };
+    const dx = shift(a.x, b.x, held!.to.x, width);
+    const dy = shift(a.y, b.y, held!.to.y, height);
     for (const p of [a, b]) {
       p.x += dx;
       p.y += dy;
@@ -204,10 +218,7 @@ export function start(root: HTMLElement) {
           p.y += (goal[i].y - p.y) * 150 * h * h;
         }
         // 自由に動かしている間だけ、画面の外へ出たら縁で跳ね返る。目標へ向かう間は、目標の位置を優先する
-        if (goal) return;
-        const edge = unit * 0.2;
-        if (p.x < edge || p.x > width - edge) p.x = Math.min(Math.max(p.x, edge), width - edge);
-        if (p.y < edge || p.y > height - edge) p.y = Math.min(Math.max(p.y, edge), height - edge);
+        if (!goal) keepInside(p);
       });
       keepLengths();
       for (const p of joints) fastest = Math.max(fastest, Math.hypot(p.x - p.px, p.y - p.py) / Math.max(h, 0.001));

@@ -471,6 +471,41 @@ async function journey(t, touch) {
   }
 }
 
+async function rulerEdge(t) {
+  const { page } = t;
+  await t.home();
+  await t.show('#ruler');
+  await page.locator('#ruler canvas[aria-label*="と 1 文字ずつ"]').waitFor();
+  await page.locator('#ruler-text').fill('旅');
+  await t.until(() => document.querySelector('[data-path]').textContent === '20');
+  await page.evaluate(() => document.fonts.ready);
+  const canvas = page.locator('#ruler canvas');
+  const box = await canvas.boundingBox();
+  const center = middle(box);
+  await t.drag(line({ x: center.x - 62, y: center.y + 6 }, { x: box.x + box.width - 8, y: center.y }));
+  await t.shot('edge');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-save]').click()]);
+  const png = readFileSync(await download.path());
+  writeFileSync(`${SHOTS}/ruler-edge.png`, png);
+  // 右端に寄せた 1 節の中央だけを見る。目盛りと留め具の黒は数えない
+  const ink = await canvas.evaluate(async (el, bytes) => {
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const copy = document.createElement('canvas');
+    copy.width = image.width;
+    copy.height = image.height;
+    copy.getContext('2d').drawImage(image, 0, 0);
+    return [el, copy].map((c) => {
+      const { data } = c.getContext('2d').getImageData(c.width * 0.68, c.height * 0.46, c.width * 0.13, c.height * 0.08);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] < 80 && data[i + 3] > 240) count++;
+      }
+      return count;
+    });
+  }, new Uint8Array(png));
+  t.ok('右端へ引いても画面と PNG に「旅」が残る', ink.every((count) => count > 20), ink.join(' / '));
+}
+
 async function ruler(t, touch) {
   const { page } = t;
   await page.addInitScript(probes);
@@ -2328,6 +2363,7 @@ for (const name of ['pc1440', 'pc1024']) jobs.push([`${name}-raceLow`, { ...size
 for (const [name, size] of Object.entries(sizes)) {
   jobs.push([`${name}-raceLayout`, { ...size, webgl: false }, raceLayout]);
 }
+jobs.push(['sp390-rulerEdge', { ...sizes.sp390, webgl: false, calm: true }, rulerEdge]);
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);
 jobs.push(['pc1440-raceBest', { ...sizes.pc1440, webgl: false, calm: true }, raceBest]);
