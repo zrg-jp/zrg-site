@@ -7,6 +7,12 @@ const SLOPE = { min: 0.08, max: 0.2 };
 /** 曲がりを始める前に残す、まっすぐな口の長さ */
 const LEAD = 6;
 
+/**
+ * 筒の下端（口金の下）からレールまでの高さ。球 1 個ぶんが通って、レールの上へ落ちる。
+ * global.css の --pipe-gap と同じ値にする
+ */
+export const PIPE_GAP = 54;
+
 export interface Chute {
   /** 筒の中心線。口から出口まで、球が進む順 */
   points: Point[];

@@ -1,6 +1,6 @@
 // ADR-20261223-1216
 // ページを貫くレールと、そこを転がる球。スクロールは奪わず、読んでいる高さへ球が追いつく。
-import { fromEnd, lengthOf } from '../lib/chute.ts';
+import { fromEnd, lengthOf, PIPE_GAP } from '../lib/chute.ts';
 import { abovePath, EDGE_SPAN, edgePoints, pitch, toPath, type Dir, type Point } from '../lib/curve.ts';
 import { readingLine, Route, type Leg } from '../lib/route.ts';
 import { END_Y, KNOB_X, MAX_Y, MIN_Y, START_Y, WIDTH } from '../lib/track.ts';
@@ -81,6 +81,11 @@ export function setupLine() {
   function redraw() {
     const lift = radius + RAIL;
     const legs: Leg[] = [];
+    // 筒の中心は、書き換えの前にまとめて測る（top と height を書いた後に測ると、そのたびに配置を計算し直す）
+    const middles = zones.map((z) => {
+      const t = z.tube.getBoundingClientRect();
+      return t.left + t.width / 2 + scrollX;
+    });
     zones.forEach((z, i) => {
       const { w, h, y } = z.box;
       z.points = edgePoints(shape.soft, z.dir, inset);
@@ -104,15 +109,21 @@ export function setupLine() {
         return { x: p.x + (side * (b.y - a.y) * lift) / d, y: p.y - (side * (b.x - a.x) * lift) / d };
       });
       const before = legs[legs.length - 1]?.points;
-      if (before) legs.push({ kind: 'drop', points: [before[before.length - 1], path[0]] });
-      legs.push({ kind: 'edge', points: path });
       const from = zones[i - 1];
       if (before && from) {
-        // 筒は、前の境目の出口から、この境目のレールが始まる所まで。すき間を空けない
-        const head = before[before.length - 1].y + radius * 0.2;
+        // 筒は、前の境目の出口から、この境目のレールの始まりの PIPE_GAP 手前まで。下の口とレールの間を、球が通って落ちる
+        const out = before[before.length - 1];
+        const head = out.y + radius * 0.2;
+        const foot = Math.max(head, px[0].y - PIPE_GAP);
         from.tube.style.top = `${head - from.box.y}px`;
-        from.tube.style.height = `${Math.max(0, px[0].y - head)}px`;
-      }
+        from.tube.style.height = `${foot - head}px`;
+        // 球は、筒の中心線をまっすぐ落ちる。入口で中心へ寄り、口を出たら次のレールへ載る
+        const cx = middles[i - 1];
+        const way = [out, { x: cx, y: Math.min(out.y + radius * 1.2, foot) }, { x: cx, y: foot }, path[0]];
+        // 筒が短くて同じ点が続く時は、長さ 0 の区間を作らない
+        legs.push({ kind: 'drop', points: way.filter((p, k) => !k || p.x !== way[k - 1].x || p.y !== way[k - 1].y) });
+      } else if (before) legs.push({ kind: 'drop', points: [before[before.length - 1], path[0]] });
+      legs.push({ kind: 'edge', points: path });
     });
     const last = legs[legs.length - 1].points;
     const end = last[last.length - 1];
@@ -154,11 +165,7 @@ export function setupLine() {
     air = airSpeed = 0;
   };
   /** 筒の中心線を落ちて、出口の手前からレールに載る位置へ寄る道 */
-  const chuteWay = () => [
-    ...chute.points.slice(0, -1),
-    { x: chute.points[chute.points.length - 1].x, y: at.y - radius * 1.5 },
-    { x: at.x, y: at.y },
-  ];
+  const chuteWay = () => [...chute.points, { x: at.x, y: at.y }];
   let arrived = false;
 
   /** 読み始める前は、最初の境目の山の上で待つ。画面の下端に見えて、いまにも転がりそうに揺れる */

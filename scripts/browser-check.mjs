@@ -1315,6 +1315,7 @@ const pipeNow = (page) =>
       length,
       covered,
       start: { x: start.x, y: start.y },
+      ball: document.querySelector('[data-ball]').offsetWidth,
       end: rect(svg.querySelector('[data-pipe="end"]')),
       race: rect(document.querySelector('.race')),
       stage: rect(document.querySelector('[data-stage]')),
@@ -1329,10 +1330,70 @@ function pipeOk(t, label, g) {
   const show = (o) => JSON.stringify(o, (_, v) => (typeof v === 'number' ? Math.round(v * 10) / 10 : v));
   t.ok(`${label}: 筒の口は天井ではなく、模型の高さにある`, first.y - g.half > g.stage.top + g.stage.height * 0.25 && first.y + g.half < g.panel.top, show({ first, stage: g.stage }));
   t.ok(`${label}: 筒は、口から出口まで下り続け、右へ戻らない`, g.line.every((p, i) => !i || (p.y > g.line[i - 1].y - 0.01 && p.x > g.line[i - 1].x - 0.1)));
-  t.ok(`${label}: 筒の下の口は、最初のレールの始まりに載っている（すき間 2px 以内）`, Math.abs(last.x - g.start.x) <= 2 && Math.abs(last.y - g.start.y) <= 2, show({ last, start: g.start }));
-  t.ok(`${label}: 下の口金が、レールの端を覆う`, g.end.top < g.start.y - 7 && g.end.bottom > g.start.y + 3, show(g.end));
+  // 下の口金の下端とレールの間に、球 1 個ぶんが通る隙間（球 34px + 余裕）。離れすぎてもいけない
+  const gap = g.end.bottom - g.start.y;
+  const clear = g.start.y - g.end.bottom;
+  t.ok(`${label}: 筒の下の口は、最初のレールの真上にあり、球 1 個ぶんより少し広い隙間（${g.ball}px 超 〜 ${g.ball + 24}px）を空けている`, Math.abs(last.x - g.start.x) <= 2 && clear > g.ball + 6 && clear < g.ball + 24 && gap < 0, show({ last, start: g.start, clear, ball: g.ball }));
+  t.ok(`${label}: 下の口金は、レールまで伸びない（球が口金とレールの間を通れる）`, g.end.bottom < g.start.y - g.ball, show(g.end));
   t.ok(`${label}: 筒が画面の右へはみ出さない`, last.x + g.half <= g.race.right + 0.5, show(last));
   t.ok(`${label}: 筒が、文字・ボタン・つまみ・名札に掛からない`, g.covered.length === 0, g.covered.join());
+}
+
+/** 縦の筒を落ちている球が、筒の幅の中（左右に余裕を持って）に収まる。筒ごとに、筒の真ん中を読んでいる位置へスクロールして測る */
+async function dropFit(t) {
+  const { page } = t;
+  await t.home();
+  await page.locator('[data-go]').click();
+  await t.until(() => 'out' in document.querySelector('[data-ball]').dataset);
+  const count = await page.locator('[data-zone] > .tube').count();
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    const row = await page.evaluate(async (i) => {
+      const tube = document.querySelectorAll('[data-zone] > .tube')[i];
+      const ball = document.querySelector('[data-ball]');
+      const r = tube.getBoundingClientRect();
+      const mid = r.top + scrollY + r.height * 0.6;
+      scrollTo({ top: Math.max(0, mid - innerHeight * 0.55), behavior: 'instant' });
+      for (let k = 0; k < 40; k++) await new Promise((done) => setTimeout(done, 60));
+      const now = tube.getBoundingClientRect();
+      const b = ball.getBoundingClientRect();
+      const cx = now.left + now.width / 2;
+      const y = b.top + b.height / 2;
+      return { i, inside: y > now.top + b.height * 0.8 && y < now.bottom, off: Math.abs(b.left + b.width / 2 - cx), room: (now.width - b.width) / 2, ball: b.width };
+    }, i);
+    rows.push(row);
+  }
+  const seen = rows.filter((r) => r.inside);
+  t.ok('縦の筒を落ちる球を、7 本のうち 5 本以上で捉えた', seen.length >= 5, JSON.stringify(rows));
+  t.ok('縦の筒の中の球は、筒の中心から 1.5px 以内を通り、壁から左右に 3px 以上の余裕がある', seen.length > 0 && seen.every((r) => r.off <= 1.5 && r.room - r.off >= 3), JSON.stringify(seen));
+}
+
+/** 一番下までスクロールすると、画面の高さが低くても高くても、球が最後のレールを走り切って箱の口まで届く */
+async function bottom(t) {
+  const { page } = t;
+  const { width, height } = page.viewportSize();
+  try {
+    for (const h of [height, Math.max(3000, height * 2)]) {
+      await page.setViewportSize({ width, height: h });
+      await t.home();
+      await page.waitForTimeout(500);
+      await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+      await page.waitForTimeout(300);
+      await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+      const ok = await page
+        .waitForFunction(() => 'in' in document.querySelector('[data-ball]').dataset, null, { timeout: 15000 })
+        .then(() => true, () => false);
+      const miss = await page.evaluate(() => {
+        const b = document.querySelector('[data-ball]').getBoundingClientRect();
+        const m = document.querySelector('[data-spill]').getBoundingClientRect();
+        return Math.round(Math.hypot(b.left + b.width / 2 - (m.left + m.width / 2), b.top + b.height / 2 - (m.top + m.height * 0.3)));
+      });
+      t.ok(`${width}×${h}: 一番下までスクロールすると、球が箱に着く（口との距離 ${miss}px）`, ok && miss < 40, `着いた ${ok} / ${miss}px`);
+      if (h === height) await t.shot('bottom');
+    }
+  } finally {
+    await page.setViewportSize({ width, height });
+  }
 }
 
 /**
@@ -1451,7 +1512,9 @@ async function tubes(t) {
         const c = (tube.left + tube.right) / 2;
         const out = ends(z.querySelector('.edge'))[1];
         const into = ends(zones[i + 1].querySelector('.edge'))[0];
-        return { i, rise: out.y - tube.top, sideways: Math.abs(out.x - c), gap: into.y - tube.bottom, off: Math.abs(into.x - c) };
+        // 口金は、筒の下端から 6px 下まである。ball は球の直径
+        const ball = document.querySelector('[data-ball]').offsetWidth;
+        return { i, rise: out.y - tube.top, sideways: Math.abs(out.x - c), clear: into.y - tube.bottom - 6, ball, off: Math.abs(into.x - c) };
       });
     });
   for (const night of [false, true]) {
@@ -1467,7 +1530,7 @@ async function tubes(t) {
     const joins = await joints();
     t.ok(`${label}・境目ごとの筒が 7 本ある`, joins.length === 7, String(joins.length));
     for (const j of joins) {
-      t.ok(`${label}・${j.i + 1} 本目の筒は、出口のレールから始まり、次のレールの始まりに載って終わる`, j.rise >= 0 && j.rise <= 30 && j.sideways <= 40 && j.off <= 2 && Math.abs(j.gap) <= 2, JSON.stringify(j));
+      t.ok(`${label}・${j.i + 1} 本目の筒は、出口のレールから始まり、次のレールの真上で、球 1 個ぶんより少し広い隙間を空けて終わる`, j.rise >= 0 && j.rise <= 30 && j.sideways <= 40 && j.off <= 2 && j.clear > j.ball + 6 && j.clear < j.ball + 24, JSON.stringify(j));
     }
     await t.show('[data-zone] .edge', 260);
     await page.waitForTimeout(500);
@@ -2203,7 +2266,7 @@ async function night(t) {
 
 const jobs = [];
 for (const [name, size] of Object.entries(sizes)) {
-  for (const [part, run] of Object.entries({ race, raceKeys, tools, journey, ruler, shutter, spill, orrery, plugins, report, pages, layout, tubes, phonePlace })) {
+  for (const [part, run] of Object.entries({ race, raceKeys, tools, journey, ruler, shutter, spill, orrery, plugins, report, pages, layout, tubes, dropFit, bottom, phonePlace })) {
     // 3D に関わらない組では、時間のかかるソフトウェア描画を省く
     const webgl = ['race', 'raceKeys', 'tools', 'orrery', 'shutter'].includes(part);
     jobs.push([`${name}-${part}`, { ...size, webgl }, (t) => run(t, size.touch)]);
