@@ -172,14 +172,15 @@ export function start(root: HTMLElement) {
   function pin() {
     const a = joints[held!.index];
     const b = joints[held!.index + 1];
-    // つまんだ節は両端が収まるところまで、長さを変えずにずらす
+    // 端で隣の節を押し潰さないよう、尺全体の余白に移動量を収める
     const edge = unit * 0.2;
-    const shift = (from: number, to: number, target: number, size: number) => {
-      const delta = target - (from + (to - from) * held!.along);
-      return Math.min(size - edge - Math.max(from, to), Math.max(edge - Math.min(from, to), delta));
+    const shift = (axis: 'x' | 'y', size: number) => {
+      const delta = held!.to[axis] - (a[axis] + (b[axis] - a[axis]) * held!.along);
+      const positions = joints.map((p) => p[axis]);
+      return Math.min(size - edge - Math.max(...positions), Math.max(edge - Math.min(...positions), delta));
     };
-    const dx = shift(a.x, b.x, held!.to.x, width);
-    const dy = shift(a.y, b.y, held!.to.y, height);
+    const dx = shift('x', width);
+    const dy = shift('y', height);
     for (const p of [a, b]) {
       p.x += dx;
       p.y += dy;

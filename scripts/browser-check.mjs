@@ -504,6 +504,13 @@ async function rulerEdge(t) {
     });
   }, new Uint8Array(png));
   t.ok('右端へ引いても画面と PNG に「旅」が残る', ink.every((count) => count > 20), ink.join(' / '));
+
+  await page.locator('#ruler-text').fill('旅行');
+  await page.locator('#ruler-fold').fill('0');
+  await t.until(() => document.querySelector('[data-gap]').textContent === '40');
+  await t.drag(line({ x: center.x + 120, y: center.y }, { x: box.x + 8, y: center.y }, 16));
+  await t.shot('left');
+  t.ok('左端へ引いてもまっすぐな 2 節が重ならない', (await t.text('[data-gap]')) === '40', await t.text('[data-gap]'));
 }
 
 async function ruler(t, touch) {
