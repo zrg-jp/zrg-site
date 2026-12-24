@@ -506,6 +506,12 @@ async function rulerEdge(t) {
   t.ok('右端へ引いても画面と PNG に「旅」が残る', ink.every((count) => count > 20), ink.join(' / '));
 
   await page.locator('#ruler-text').fill('旅行');
+  await page.locator('#ruler-fold').fill('20');
+  await t.until(() => document.querySelector('[data-gap]').textContent === '38');
+  await t.drag(line({ x: center.x + 122, y: center.y + 19 }, { x: center.x, y: center.y + 19 }, 16));
+  await t.shot('center');
+  t.ok('右端を中央まで引いて曲げられる', Number(await t.text('[data-gap]')) < 30, await t.text('[data-gap]'));
+
   await page.locator('#ruler-fold').fill('0');
   await t.until(() => document.querySelector('[data-gap]').textContent === '40');
   await t.drag(line({ x: center.x + 120, y: center.y }, { x: box.x + 8, y: center.y }, 16));
