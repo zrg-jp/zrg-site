@@ -603,18 +603,36 @@ async function shutter(t, touch) {
     await page.mouse.move(door.width * (0.25 + i * 0.04), door.height * (0.3 + (i % 2) * 0.12), { steps: 3 });
   await page.waitForTimeout(700);
   await page.mouse.up();
-  const paint = () =>
-    page.evaluate(() => {
+  const paint = (points) =>
+    page.evaluate((points) => {
       const c = document.querySelector('.shutter canvas');
       const copy = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }).getContext('2d');
       copy.drawImage(c, 0, 0);
       const d = copy.getImageData(0, 0, c.width, c.height).data;
+      if (points) return points.map(({ x, y }) => d[4 * (Math.floor(y * c.height) * c.width + Math.floor(x * c.width)) + 3]);
       let n = 0;
       for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
       return n;
-    });
+    }, points);
   t.ok('スプレーで描ける', (await paint()) > 2000, `${await paint()} 画素`);
   await t.shot('shutter');
+  if (touch) {
+    await page.locator('.shutter [data-wipe]').click();
+    const peak = [{ x: 0.15, y: 0.62 }, { x: 0.5, y: 0.24 }, { x: 0.85, y: 0.62 }];
+    await t.drag(peak.map(({ x, y }) => ({ x: x * size.width, y: y * size.height })));
+    t.ok('山形の両端と頂点に塗料がある', (await paint(peak)).every(Boolean));
+    const marks = [];
+    for (const viewport of [{ width: size.height, height: size.width }, size]) {
+      await page.setViewportSize(viewport);
+      await t.until(({ width, height }) => {
+        const c = document.querySelector('.shutter canvas');
+        return c.width === width * devicePixelRatio && c.height === height * devicePixelRatio;
+      }, viewport);
+      marks.push(await paint(peak));
+      await t.shot(`shutter-${viewport.width}`);
+    }
+    t.ok('横向きでも縦に戻しても山形の両端と頂点が残る', marks.flat().every(Boolean), JSON.stringify(marks));
+  }
   await page.locator('.can').nth(1).click();
   await page.locator('.shutter [data-wipe]').click();
   t.ok('落書きを消せる', (await paint()) === 0);
