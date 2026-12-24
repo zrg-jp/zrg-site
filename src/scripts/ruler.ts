@@ -38,7 +38,7 @@ export function start(root: HTMLElement) {
   let held: { index: number; along: number; to: Point } | null = null;
   /** レールの上に載せて測っている間 */
   let measuring = false;
-  let beforeMeasure: { points: Point[]; unit: number } | null = null;
+  let beforeMeasure: { points: Point[]; unit: number; restoreUntil?: number } | null = null;
   // 球が届くまでは、たたんだまま置いておく
   let asleep = !isCalm() && !('live' in zone.dataset);
   const visible = watchVisible(canvas, (v) => v && wake());
@@ -183,6 +183,7 @@ export function start(root: HTMLElement) {
         joints = goal.map((p) => ({ ...p, px: p.x, py: p.y }));
         goal = null;
         if (measuring) tellMeasure();
+        else beforeMeasure = null;
       } else if (held) {
         pin();
         keepLengths();
@@ -217,11 +218,14 @@ export function start(root: HTMLElement) {
     }
     if (goal) {
       const far = Math.max(...joints.map((p, i) => Math.hypot(goal![i].x - p.x, goal![i].y - p.y)));
-      if (far < 0.6 && fastest < 12) {
+      // 大きく曲げた形では長さの補正と引き戻す力が釣り合うことがある。最後は保存位置に揃える。
+      const deadline = beforeMeasure?.points === goal ? beforeMeasure.restoreUntil : undefined;
+      if ((far < 0.6 && fastest < 12) || (deadline !== undefined && performance.now() >= deadline)) {
         joints = goal.map((p) => ({ ...p, px: p.x, py: p.y }));
         unit = unitGoal;
         goal = null;
         if (measuring) tellMeasure();
+        else beforeMeasure = null;
         return false;
       }
       return true;
@@ -425,7 +429,7 @@ export function start(root: HTMLElement) {
     if (!measuring && beforeMeasure) {
       goal = beforeMeasure.points;
       unitGoal = beforeMeasure.unit;
-      beforeMeasure = null;
+      beforeMeasure.restoreUntil = performance.now() + 1500;
       wake();
     } else {
       rebuild(false);
