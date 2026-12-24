@@ -38,6 +38,7 @@ export function start(root: HTMLElement) {
   let held: { index: number; along: number; to: Point } | null = null;
   /** レールの上に載せて測っている間 */
   let measuring = false;
+  let beforeMeasure: { points: Point[]; unit: number } | null = null;
   // 球が届くまでは、たたんだまま置いておく
   let asleep = !isCalm() && !('live' in zone.dataset);
   const visible = watchVisible(canvas, (v) => v && wake());
@@ -117,6 +118,8 @@ export function start(root: HTMLElement) {
   function rebuild(jump: boolean) {
     letters = split(input.value.trim());
     if (!letters.length) letters = ['寄', 'り', '道'];
+    // 画面の大きさや節の数が変わったら、以前の座標は使えない。
+    if (jump || beforeMeasure?.points.length !== letters.length + 1) beforeMeasure = null;
     const full = Math.min(190, Math.max(64, (width * 1.7) / letters.length), height * 0.58);
     unitGoal = full;
     goal = measuring ? alongRail() : folded();
@@ -354,6 +357,7 @@ export function start(root: HTMLElement) {
   const stopMeasuring = () => {
     if (!measuring) return;
     measuring = false;
+    beforeMeasure = null;
     measureButton.textContent = 'レールを測る';
   };
 
@@ -407,13 +411,25 @@ export function start(root: HTMLElement) {
     find('ruler');
   });
   measureButton.addEventListener('click', () => {
+    if (!measuring) {
+      beforeMeasure = goal
+        ? { points: goal, unit: unitGoal }
+        : { points: joints.map(({ x, y }) => ({ x, y })), unit };
+    }
     measuring = !measuring;
     asleep = false;
     measureButton.textContent = measuring ? '元の形に戻す' : 'レールを測る';
     note.textContent = measuring
       ? 'いまの青いレールに載せています'
       : '書いた言葉はこのページのどこかに紛れ込みます';
-    rebuild(false);
+    if (!measuring && beforeMeasure) {
+      goal = beforeMeasure.points;
+      unitGoal = beforeMeasure.unit;
+      beforeMeasure = null;
+      wake();
+    } else {
+      rebuild(false);
+    }
     find('ruler');
     if (measuring) log(`折れ尺でレールを測った（${shape.detour.toFixed(2)} 倍）`);
   });
