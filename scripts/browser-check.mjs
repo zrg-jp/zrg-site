@@ -471,6 +471,54 @@ async function journey(t, touch) {
   }
 }
 
+async function rulerEdge(t) {
+  const { page } = t;
+  await t.home();
+  await t.show('#ruler');
+  await page.locator('#ruler canvas[aria-label*="と 1 文字ずつ"]').waitFor();
+  await page.locator('#ruler-text').fill('旅');
+  await t.until(() => document.querySelector('[data-path]').textContent === '20');
+  await page.evaluate(() => document.fonts.ready);
+  const canvas = page.locator('#ruler canvas');
+  const box = await canvas.boundingBox();
+  const center = middle(box);
+  await t.drag(line({ x: center.x - 62, y: center.y + 6 }, { x: box.x + box.width - 8, y: center.y }));
+  await t.shot('edge');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-save]').click()]);
+  const png = readFileSync(await download.path());
+  writeFileSync(`${SHOTS}/ruler-edge.png`, png);
+  // 右端に寄せた 1 節の中央だけを見る。目盛りと留め具の黒は数えない
+  const ink = await canvas.evaluate(async (el, bytes) => {
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const copy = document.createElement('canvas');
+    copy.width = image.width;
+    copy.height = image.height;
+    copy.getContext('2d').drawImage(image, 0, 0);
+    return [el, copy].map((c) => {
+      const { data } = c.getContext('2d').getImageData(c.width * 0.68, c.height * 0.46, c.width * 0.13, c.height * 0.08);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] < 80 && data[i + 3] > 240) count++;
+      }
+      return count;
+    });
+  }, new Uint8Array(png));
+  t.ok('右端へ引いても画面と PNG に「旅」が残る', ink.every((count) => count > 20), ink.join(' / '));
+
+  await page.locator('#ruler-text').fill('旅行');
+  await page.locator('#ruler-fold').fill('20');
+  await t.until(() => document.querySelector('[data-gap]').textContent === '38');
+  await t.drag(line({ x: center.x + 122, y: center.y + 19 }, { x: center.x, y: center.y + 19 }, 16));
+  await t.shot('center');
+  t.ok('右端を中央まで引いて曲げられる', Number(await t.text('[data-gap]')) < 30, await t.text('[data-gap]'));
+
+  await page.locator('#ruler-fold').fill('0');
+  await t.until(() => document.querySelector('[data-gap]').textContent === '40');
+  await t.drag(line({ x: center.x + 120, y: center.y }, { x: box.x + 8, y: center.y }, 16));
+  await t.shot('left');
+  t.ok('左端へ引いてもまっすぐな 2 節が重ならない', (await t.text('[data-gap]')) === '40', await t.text('[data-gap]'));
+}
+
 async function rulerRestore(t, animate = false) {
   const { page } = t;
   await t.home();
@@ -2356,6 +2404,7 @@ for (const name of ['pc1440', 'pc1024']) jobs.push([`${name}-raceLow`, { ...size
 for (const [name, size] of Object.entries(sizes)) {
   jobs.push([`${name}-raceLayout`, { ...size, webgl: false }, raceLayout]);
 }
+jobs.push(['sp390-rulerEdge', { ...sizes.sp390, webgl: false, calm: true }, rulerEdge]);
 jobs.push(['sp390-rulerRestore', { ...sizes.sp390, webgl: false, calm: true }, rulerRestore]);
 jobs.push(['sp390-rulerRestoreAnimated', { ...sizes.sp390, webgl: false, calm: true }, (t) => rulerRestore(t, true)]);
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);

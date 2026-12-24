@@ -146,7 +146,7 @@ export function start(root: HTMLElement) {
   }
 
   /** 節の長さを守る。両端から交互に少しずつ直すと、曲がりが自然に伝わる */
-  function keepLengths() {
+  function solveLengths(constrain?: () => void) {
     for (let n = 0; n < 14; n++) {
       for (let k = 0; k < joints.length - 1; k++) {
         const i = n % 2 ? joints.length - 2 - k : k;
@@ -161,17 +161,44 @@ export function start(root: HTMLElement) {
         b.x -= dx * fix;
         b.y -= dy * fix;
       }
-      if (held) pin();
+      constrain?.();
     }
+  }
+  function keepLengths() {
+    solveLengths(held ? pin : undefined);
+    if (!held) return;
+    // 節の長さや折れ方を変えずに、はみ出した分だけ尺全体を戻す
+    const edge = unit * 0.2;
+    const shift = (axis: 'x' | 'y', size: number) => {
+      const positions = joints.map((p) => p[axis]);
+      const lo = edge - Math.min(...positions);
+      const hi = size - edge - Math.max(...positions);
+      return lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, 0));
+    };
+    const dx = shift('x', width);
+    const dy = shift('y', height);
+    for (const p of joints) {
+      p.x += dx;
+      p.y += dy;
+    }
+    // 指よりも枠を優先して、移動だけでは収まらない節を曲げる
+    solveLengths(() => joints.forEach(keepInside));
+  }
+  function keepInside(p: Joint) {
+    const edge = unit * 0.2;
+    p.x = Math.min(Math.max(p.x, edge), width - edge);
+    p.y = Math.min(Math.max(p.y, edge), height - edge);
   }
   function pin() {
     const a = joints[held!.index];
     const b = joints[held!.index + 1];
     const dx = held!.to.x - (a.x + (b.x - a.x) * held!.along);
     const dy = held!.to.y - (a.y + (b.y - a.y) * held!.along);
+    // 指が大きく動いても、長さを直す前に隣の蝶番を追い越さない
+    const fraction = Math.min(1, unit / 4 / Math.hypot(dx, dy));
     for (const p of [a, b]) {
-      p.x += dx;
-      p.y += dy;
+      p.x += dx * fraction;
+      p.y += dy * fraction;
     }
   }
 
@@ -208,10 +235,7 @@ export function start(root: HTMLElement) {
           p.y += (goal[i].y - p.y) * 150 * h * h;
         }
         // 自由に動かしている間だけ、画面の外へ出たら縁で跳ね返る。目標へ向かう間は、目標の位置を優先する
-        if (goal) return;
-        const edge = unit * 0.2;
-        if (p.x < edge || p.x > width - edge) p.x = Math.min(Math.max(p.x, edge), width - edge);
-        if (p.y < edge || p.y > height - edge) p.y = Math.min(Math.max(p.y, edge), height - edge);
+        if (!goal) keepInside(p);
       });
       keepLengths();
       for (const p of joints) fastest = Math.max(fastest, Math.hypot(p.x - p.px, p.y - p.py) / Math.max(h, 0.001));
