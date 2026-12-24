@@ -1,17 +1,18 @@
 # CI と PR のプレビュー
 
-GitHub Actions（`.github/workflows/ci.yml`）が、次の 2 つを自動で行います。
+GitHub Actions（`.github/workflows/ci.yml`）が、次の処理を自動で行います。
 
 | job | 動く時 | すること |
 |---|---|---|
-| `verify` | すべての PR と `main` への push | `npm ci` → `npm run check` → `npm test` → `npm run build` → `cf build`。`cf build` の出力が Worker スクリプトなしの静的アセットだけであることも確かめます |
-| `preview` | 同じリポジトリのブランチからの PR だけ（`verify` が通ってから） | `cf previews deploy` で Cloudflare Workers の Preview（名前は `pr-<PR 番号>`）を作り、URL を PR にコメントします。再 push では同じコメントを更新します |
+| `verify` | PR の作成・コミット更新・再オープンと `main` への push | `npm ci` → `npm run check` → `npm test` → `npm run build` → `cf build`。`cf build` の出力が Worker スクリプトなしの静的アセットだけであることも確かめます |
+| `preview` | 同じリポジトリの PR の作成・コミット更新・再オープン（`verify` の成功後） | `cf previews deploy` で Cloudflare Workers の Preview（名前は `pr-<PR 番号>`）を作り、URL を PR にコメントします。再 push では同じコメントを更新します |
+| `preview-cleanup` | 同じリポジトリの PR のクローズ・マージ | `cf previews delete` で対象 PR の Preview を削除します。Cloudflare が Preview 不在（HTTP 404、エラーコード `10025`）を返したときは通知して完了します |
 
-`verify` は Secrets を使いません。フォークからの PR でも動きます。`preview` はフォークからの PR では動かず（`pull_request` だけを使い、`pull_request_target` は使いません）、`CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` が未設定のときは Preview を省いて通知だけを出し、CI は失敗しません。本番への配信（`cf deploy`）は CI では行いません。
+`verify` は Secrets を使わないため、フォークからの PR でも動きます。`preview` と `preview-cleanup` は同じリポジトリの PR に限定し、どちらかの Cloudflare Secret が未設定なら通知を出して発行・削除を省きます。両ジョブのワークフローは PR 番号で同じ concurrency グループを使うため、クローズ時は同じ PR の進行中の CI をキャンセルして削除に進みます。本番への配信（`cf deploy`）は CI では行いません。
 
 ## リポジトリの運用
 
-`zrg-jp/zrg-site` は Private リポジトリです。GitHub Actions の `ubuntu-latest` は、1 回 1〜2 分ほどの実行なら、プランに含まれる無料の実行時間に収まる見込みです（含まれる分数はプランで違い、超えると課金されることがあるため、Settings の Billing で使用量を見てください）。Private でも、Secrets を守るためのガード（`pull_request` だけを使うこと、`preview` を同じリポジトリのブランチからの PR に限ること）は保ちます。
+`zrg-jp/zrg-site` は Private リポジトリです。GitHub Actions の `ubuntu-latest` は、1 回 1〜2 分ほどの実行なら、プランに含まれる無料の実行時間に収まる見込みです（含まれる分数はプランで違い、超えると課金されることがあるため、Settings の Billing で使用量を見てください）。発行と削除は、Secrets を守るため `pull_request` イベントで同じリポジトリのブランチからの PR に限ります。
 
 ## 1 回だけ行う設定
 
@@ -49,7 +50,7 @@ Preview の URL は `<preview 名>-zrg-site.<サブドメイン>.workers.dev` �
 ## Preview の性質
 
 - リポジトリが Private でも、Preview の URL を知っていれば誰でも開けます。workers.dev の URL には `X-Robots-Tag: noindex` が付き、検索には載りません。限定したいときは Cloudflare Access で保護します。
-- Preview は Worker ごとに 100 個まで（無料プラン）です。超えると最も古く使われた Preview から自動で消えます。PR を閉じても Preview は自動では消えません。手で消すときは `cf previews delete pr-<番号> --worker zrg-site` です。
+- Preview は Worker ごとに 100 個まで（無料プラン）です。超えると最も古く使われた Preview から自動で消えます。同じリポジトリの PR を閉じるかマージすると、自動削除が走ります。手動で削除する場合は `npx cf previews delete pr-<番号> --worker zrg-site` を実行します。手順 1 の最小権限トークンでの実削除は未実測です。導入後の初回マージで `preview-cleanup` の結果を確認してください。
 - `zrg.jp` の本番には影響しません。Preview は本番のドメインへは出ません。
 - Worker スクリプトのない静的アセットだけの構成を保ちます（[ADR-20261223-0446](adr/20261223-0446-static-assets-hosting.md)）。`verify` の「Assets-only を確かめる」が、Worker スクリプトが混じったときに CI を失敗させます。
 
