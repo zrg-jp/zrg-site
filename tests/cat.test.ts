@@ -3,18 +3,22 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   ARRIVE,
+  HOP_TIME,
   LEAVE,
   NAP_AFTER,
   OFFSET,
   SIZE,
+  SPEED,
   SWAT_TIME,
   WAKE_TIME,
   advance,
   asleep,
   bedtime,
   canFollow,
+  doorstep,
   goal,
   hasMoved,
+  height,
   isAwake,
   keep,
   moved,
@@ -38,7 +42,10 @@ function run(cat: Cat, s: Scene, total: number, dt = 1 / 60): Cat[] {
   return out;
 }
 const last = <T>(xs: T[]) => xs[xs.length - 1];
-const awake = (over: Partial<Cat> = {}): Cat => ({ ...asleep(bed), mode: 'sit', ...over });
+/** 起きて、寝床の外にいる猫 */
+const awake = (over: Partial<Cat> = {}): Cat => ({ ...asleep(bed), mode: 'sit', inBed: false, ...over });
+/** 起きて、まだ寝床の中にいる猫 */
+const seated = (over: Partial<Cat> = {}): Cat => awake({ inBed: true, ...over });
 
 test('はじめて来た人の猫は寝ていて、保存もされていない', () => {
   assert.equal(restore(null, bed).mode, 'sleep');
@@ -99,14 +106,55 @@ test('右から来た猫は、カーソルの右側にとどまる。着いた�
   assert.equal(cat.face, -1);
 });
 
-test('猫の足もとは、1 コマでカーソルへ飛ばず、最高速度を超えない', () => {
+test('最高速度を超えず、走り出しも止まりぎわも、1 コマで急に速さが変わらない', () => {
   const s = scene({ pointer: { x: 1300, y: 100 } });
   let cat = awake();
-  for (let i = 0; i < 120; i++) {
+  let top = 0;
+  // カーソルが止まって 4 秒たつと昼寝するので、その前まで
+  for (let i = 0; i < 225; i++) {
     const next = advance(cat, s, 1 / 60);
-    assert.ok(Math.hypot(next.x - cat.x, next.y - cat.y) <= 330 / 60 + 1e-6);
+    assert.ok(Math.hypot(next.x - cat.x, next.y - cat.y) <= SPEED / 60 + 1e-6);
+    const v = Math.hypot(next.vx, next.vy);
+    if (next.mode === 'walk' && cat.mode === 'walk') assert.ok(Math.abs(v - Math.hypot(cat.vx, cat.vy)) < SPEED * 0.16, `${i}`);
+    top = Math.max(top, v);
     cat = next;
   }
+  assert.ok(top > SPEED * 0.8, `最高 ${top}`);
+  assert.equal(cat.mode, 'sit');
+});
+
+test('遠くへ走り出す前に身を沈める。近くへは、すぐ歩き出す', () => {
+  const s = scene({ pointer: { x: 1200, y: 300 } });
+  const cat = last(run(awake({ x: 300, y: 500 }), s, 0.1));
+  assert.equal(cat.mode, 'walk');
+  assert.ok(Math.hypot(cat.vx, cat.vy) < 1);
+  const near = last(run(awake({ x: 300, y: 500 }), scene({ pointer: { x: 440, y: 454 } }), 0.1));
+  assert.ok(near.vx > 30);
+});
+
+test('描画が 1 コマ 0.25 秒まで遅れても、同じ所に着く', () => {
+  const s = scene({ pointer: { x: 900, y: 400 } });
+  const smooth = last(run(awake(), s, 3));
+  const rough = last(run(awake(), s, 3, 0.25));
+  assert.ok(Math.hypot(smooth.x - rough.x, smooth.y - rough.y) < ARRIVE * 2);
+});
+
+test('寝床の猫は、跳んで縁を越えてから歩き出す', () => {
+  const s = scene({ pointer: { x: 900, y: 300 } });
+  const frames = run(seated(), s, 2);
+  const order = frames.map((c) => c.mode).filter((m, i, all) => m !== all[i - 1]);
+  assert.deepEqual(order.slice(0, 2), ['hop', 'walk']);
+  assert.ok(Math.max(...frames.map(height)) > 25);
+  const landed = frames.find((c) => c.mode === 'walk')!;
+  assert.equal(landed.inBed, false);
+  assert.equal(height(landed), 0);
+  assert.ok(Math.hypot(landed.x - doorstep(bed, s.pointer!).x, 0) < 6);
+});
+
+test('カーソルが寝床のすぐそばにあるだけなら、寝床から出ない', () => {
+  const cat = last(run(seated(), scene({ pointer: { x: bed.x + 30, y: bed.y - 20 } }), 1));
+  assert.equal(cat.mode, 'sit');
+  assert.equal(cat.inBed, true);
 });
 
 test('座ったあとカーソルが少し動くだけなら、歩かない。LEAVE を超えると歩き出す', () => {
@@ -169,7 +217,7 @@ test('クリックすると猫パンチ。クリックした側を向き、時�
 });
 
 test('寝ている・起きる途中・戻る途中の猫と、追いかけない時の猫は、クリックに反応しない', () => {
-  for (const mode of ['sleep', 'wake', 'home'] as const) {
+  for (const mode of ['sleep', 'wake', 'home', 'hop'] as const) {
     const cat = { ...awake(), mode };
     assert.equal(poke(cat, { x: 1, y: 1 }, true), cat);
   }
@@ -186,17 +234,17 @@ test('寝かせると寝床へ歩き、着くと寝る。着いた場所は寝�
   const away = awake({ x: 900, y: 300 });
   const home = bedtime(away, bed);
   assert.equal(home.mode, 'home');
-  assert.equal(home.face, -1);
   // カーソルが動いても、戻る途中の猫は追いかけない
-  const frames = run(home, scene({ pointer: { x: 1300, y: 100 } }), 4);
-  assert.ok(frames.every((c) => c.mode === 'home' || c.mode === 'sleep'));
+  const frames = run(home, scene({ pointer: { x: 1300, y: 100 } }), 5);
+  const order = frames.map((c) => c.mode).filter((m, i, all) => m !== all[i - 1]);
+  assert.deepEqual(order, ['home', 'hop', 'sleep']);
   const cat = last(frames);
   assert.equal(cat.mode, 'sleep');
   assert.deepEqual([cat.x, cat.y], [bed.x, bed.y]);
 });
 
 test('寝床にいる猫を寝かせると、その場で寝る。寝ている猫は変わらない', () => {
-  assert.equal(bedtime(awake(), bed).mode, 'sleep');
+  assert.equal(bedtime(seated(), bed).mode, 'sleep');
   const cat = asleep(bed);
   assert.equal(bedtime(cat, bed), cat);
 });
@@ -212,11 +260,27 @@ test('寝床のボタンは、寝ていれば起こし、起きていれば寝�
   assert.equal(isAwake(stopped), true);
 });
 
+test('跳んでいる途中でも、寝かせる・引き止めるが効く', () => {
+  const s = scene({ pointer: { x: 900, y: 300 } });
+  const out = last(run(seated(), s, HOP_TIME * 0.6));
+  assert.equal(out.mode, 'hop');
+  const back = toggle(out, bed);
+  assert.equal(keep(back), 'asleep');
+  assert.equal(last(run(back, s, 5)).mode, 'sleep');
+  // 寝床へ跳び込む途中で押すと、寝ずに座る
+  const into = run(bedtime(awake({ x: 400, y: 600 }), bed), scene(), 5).find((c) => c.mode === 'hop')!;
+  const stay = toggle(into, bed);
+  assert.equal(keep(stay), 'awake');
+  const sat = last(run(stay, scene(), HOP_TIME + 0.05));
+  assert.equal(sat.mode, 'sit');
+  assert.equal(sat.inBed, true);
+});
+
 test('起こして、追って、昼寝して、起きて、寝床へ戻って寝るまでを通しで行える', () => {
   const s = (pointer: Point | null) => scene({ pointer });
   let cat = toggle(asleep(bed), bed);
   assert.equal(cat.mode, 'wake');
-  cat = last(run(cat, s(null), 1));
+  cat = last(run(cat, s(null), WAKE_TIME + 0.1));
   assert.equal(cat.mode, 'sit');
   cat = last(run(cat, s({ x: 600, y: 300 }), 5));
   assert.equal(cat.mode, 'nap');
@@ -235,7 +299,7 @@ test('動きを減らす設定と、指の端末では追いかけない。猫�
   assert.equal(canFollow({ fine: true, calm: true }), false);
   assert.equal(canFollow({ fine: false, calm: false }), false);
   const s = scene({ follow: false, pointer: { x: 900, y: 400 } });
-  const cat = last(run(awake(), s, 8));
+  const cat = last(run(seated(), s, 8));
   assert.equal(cat.mode, 'sit');
   assert.deepEqual([cat.x, cat.y], [bed.x, bed.y]);
   assert.equal(needsFrame(cat, s), false);

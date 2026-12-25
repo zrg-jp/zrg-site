@@ -62,13 +62,13 @@ Work を増やすときは、`src/data/site.ts` の `works` に足し、実演�
 | 天体模型 | `src/scripts/orrery.ts` | 回転、形（輪の傾き）、昼夜を聞く |
 | スマホ、横からの質問、字形 | `src/scripts/phone.ts`、`btw.ts`、`glyphs.ts` | 寄り道と記録を聞く |
 | 部品箱と、ぶちまける球 | `src/scripts/box.ts`、`balls.ts` | 寄り道を聞く |
-| 寝床の猫（左下で寝ていて、押すと起きてカーソルを追う） | `src/scripts/cat.ts`、`src/lib/cat.ts`、`src/components/Cat.astro`、`src/styles/cat.css` | 何も変えない。音スイッチが入っている時だけ、鳴き声を合成する |
+| 寝床の猫（左下のタイヤで寝ていて、押すと起きてカーソルを追う） | `src/lib/cat.ts`（どこで何をするか）、`src/lib/cat-rig.ts`（姿勢、足運び、視線）、`src/lib/blob.ts`（輪郭）、`src/scripts/cat-draw.ts`（絵）、`src/scripts/cat.ts`（操作） | 昼夜とレールの形（首輪の色）を見る。何も変えない |
 | 作業日報 | `src/scripts/report.ts` | すべて聞く |
 | シャッターとスプレー | `src/scripts/shutter.ts` | 昼夜を変える。言葉を聞く |
 | 記事の読み進み、記事の中のレース、404 | `src/scripts/reader.ts`、`derby.ts`、`lost.ts` | 寄り道を知らせる |
 | 音（すべてその場で合成） | `src/scripts/sound.ts` | つまみの高さが音の高さになる |
 
-動きは `src/scripts/ticker.ts` の 1 本のタイマーで進め、動くものがなければ止まります。
+動きは `src/scripts/ticker.ts` の 1 本のタイマーで進め、動くものがなければ止まります。隅に固定した部品箱と寝床は、押す所に重なる間だけしまいます（`src/scripts/shy.ts`）。
 
 動きを減らす設定では、球を転がす代わりに 0.1 秒ごとの位置を 1 枚で見せ、照明ははじめから全部点けます。WebGL が使えない環境では、レースを SVG で、天体模型を実物の画像で表示します。スクリプトが動かない環境でも、文章とリンクはすべて読めます。
 

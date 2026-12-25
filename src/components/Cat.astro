@@ -1,82 +1,30 @@
 ---
-// 画面の左下で寝ている猫。押すと起きて、カーソルを追いかける（src/scripts/cat.ts、src/lib/cat.ts）
+// 画面の左下で、古タイヤの寝床に丸まっている猫。押すと起きて、カーソルを追いかける。
+// 寝床は SVG、猫は Canvas（src/scripts/cat-draw.ts）。手前の縁だけを猫の上に重ね、猫を中に入れる。
+const tread = Array.from({ length: 23 }, (_, i) => {
+  const a = Math.PI * (0.94 - (i / 22) * 0.88);
+  return `${(66 + Math.cos(a) * 60.5).toFixed(1)} ${(36 + Math.sin(a) * 25 + (i % 2 ? 14.5 : 5.5)).toFixed(1)}`;
+}).join('L');
+const wall = 'M4 36C4 50 32 61.5 66 61.5S128 50 128 36V54C128 68 100 80 66 80S4 68 4 54Z';
 ---
 
 <button class="cat-bed" type="button" data-cat-bed data-tip="起こす" aria-label="寝ている猫を起こす">
-  <svg viewBox="0 0 108 72" aria-hidden="true" focusable="false">
-    <path class="bed__body" d="M5 54C5 45 21 41 54 41S103 45 103 54C103 64 85 68 54 68S5 64 5 54Z"></path>
-    <path class="bed__rim" d="M16 53C28 57 80 57 92 53"></path>
-    <path class="bed__stitch" d="M22 60l8 3 8-3 8 3 8-3 8 3 8-3 8 3 8-3"></path>
+  <svg viewBox="0 0 132 84" aria-hidden="true" focusable="false">
+    <path class="bed__tyre" d="M4 36C4 22 32 10.5 66 10.5S128 22 128 36V54C128 68 100 80 66 80S4 68 4 54Z"></path>
+    <ellipse class="bed__top" cx="66" cy="36" rx="62" ry="25.5"></ellipse>
+    <ellipse class="bed__hole" cx="66" cy="35" rx="45" ry="17"></ellipse>
+    <path class="bed__cushion" d="M22 39C17 31 25 25 33 26C36 19 48 17 54 21C60 15 73 15 78 21C85 17 97 20 99 26C108 25 115 32 110 39C104 48 88 52 66 52S28 48 22 39Z"></path>
+    <path class="bed__fold" d="M33 26c1 3 3 5 6 6M54 21c0 3 1 5 3 7M78 21c0 3-1 5-3 7M99 26c-1 3-3 5-6 6"></path>
   </svg>
 </button>
 <div class="cat" data-cat data-mode="sleep" aria-hidden="true">
+  <div class="cat__body"><canvas></canvas></div>
   <span class="cat__z"><i>z</i><i>Z</i><i>z</i></span>
-  <div class="cat__flip">
-    <div class="cat__body">
-      <svg viewBox="0 0 96 72" focusable="false">
-        <!-- 丸くなって寝ている（sleep、nap） -->
-        <g class="pose pose--curl">
-          <g>
-            <path class="cat__f" d="M12 67C10 46 28 31 50 31C74 31 88 47 84 67Z"></path>
-            <path class="cat__mark" d="M54 38h12l-12 11h12"></path>
-            <path class="cat__tail-line" d="M82 64C70 71 52 71 38 66"></path>
-            <path class="cat__tail-fill" d="M82 64C70 71 52 71 38 66"></path>
-            <path class="cat__f" d="M18 52L19 35L31 43"></path>
-            <path class="cat__f" d="M30 43L43 35L43 52"></path>
-            <circle class="cat__f" cx="30" cy="55" r="14"></circle>
-            <path class="cat__shut" d="M23 55q3.5 3.5 7 0M32 55q3.5 3.5 7 0"></path>
-            <path class="cat__nose" d="M28.5 59.5h5l-2.5 2.5z"></path>
-          </g>
-        </g>
-        <!-- 座っている（sit、wake、swat） -->
-        <g class="pose pose--sit">
-          <g class="tail">
-            <path class="cat__tail-line" d="M63 65C86 68 90 48 79 41"></path>
-            <path class="cat__tail-fill" d="M63 65C86 68 90 48 79 41"></path>
-          </g>
-          <path class="cat__f" d="M29 67C25 51 33 39 48 39C63 39 71 51 67 67Z"></path>
-          <path class="cat__mark" d="M42 46h12l-12 9h12"></path>
-          <path class="cat__f" d="M34 20L35 5L47 13"></path>
-          <path class="cat__f" d="M49 13L61 5L62 20"></path>
-          <circle class="cat__f" cx="48" cy="27" r="15"></circle>
-          <circle class="cat__eye" cx="42" cy="26" r="2.3"></circle>
-          <circle class="cat__eye" cx="54" cy="26" r="2.3"></circle>
-          <path class="cat__nose" d="M45.5 31h5l-2.5 2.6z"></path>
-          <path class="cat__line" d="M44 35.5q4 2.6 8 0"></path>
-          <path class="cat__line cat__whisk" d="M33 30h-7M33 33.5l-6 2M63 30h7M63 33.5l6 2"></path>
-          <ellipse class="cat__f" cx="41" cy="66" rx="6" ry="3.6"></ellipse>
-          <ellipse class="cat__f" cx="55" cy="66" rx="6" ry="3.6"></ellipse>
-          <g class="paw">
-            <path class="cat__arm-line" d="M60 52C69 48 76 42 79 34"></path>
-            <path class="cat__arm-fill" d="M60 52C69 48 76 42 79 34"></path>
-            <circle class="cat__f" cx="79" cy="33" r="5.5"></circle>
-          </g>
-          <g class="burst"><path d="M26 10l5 5M48 0v7M70 10l-5 5"></path></g>
-        </g>
-        <!-- 歩いている（walk、home）。右向き -->
-        <g class="pose pose--walk">
-          <g class="tail tail--walk">
-            <path class="cat__tail-line" d="M24 41C8 40 7 22 16 15"></path>
-            <path class="cat__tail-fill" d="M24 41C8 40 7 22 16 15"></path>
-          </g>
-          <g class="legs legs--a">
-            <rect class="cat__f" x="27" y="50" width="8" height="17" rx="4"></rect>
-            <rect class="cat__f" x="57" y="50" width="8" height="17" rx="4"></rect>
-          </g>
-          <ellipse class="cat__f" cx="46" cy="42" rx="25" ry="13"></ellipse>
-          <path class="cat__mark" d="M40 33h10l-10 9h10"></path>
-          <g class="legs legs--b">
-            <rect class="cat__f" x="37" y="50" width="8" height="17" rx="4"></rect>
-            <rect class="cat__f" x="67" y="50" width="8" height="17" rx="4"></rect>
-          </g>
-          <path class="cat__f" d="M65 30L66 16L77 25"></path>
-          <path class="cat__f" d="M74 24L85 17L86 32"></path>
-          <circle class="cat__f" cx="75" cy="35" r="12"></circle>
-          <circle class="cat__eye" cx="80" cy="33" r="2.5"></circle>
-          <path class="cat__nose" d="M84.5 36.5h4l-2 2.4z"></path>
-          <path class="cat__line cat__whisk" d="M86 41l6 2M85 43.5l5 4"></path>
-        </g>
-      </svg>
-    </div>
-  </div>
 </div>
+<svg class="cat-lip" data-cat-lip viewBox="0 0 132 84" aria-hidden="true" focusable="false">
+  <path class="bed__top bed__top--front" d="M4 36C4 50 32 61.5 66 61.5S128 50 128 36L111 35C111 44.5 91 52 66 52S21 44.5 21 35Z"></path>
+  <path class="bed__tyre" d={wall}></path>
+  <path class="bed__tread" d={`M${tread}`}></path>
+  <path class="bed__edge" d="M21 35C21 44.5 41 52 66 52S111 44.5 111 35"></path>
+  <path class="bed__shine" d="M13 45C20 53 36 57.5 52 58.8"></path>
+</svg>

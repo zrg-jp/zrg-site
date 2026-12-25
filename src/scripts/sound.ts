@@ -46,7 +46,10 @@ export function setSound(next: boolean) {
   on = next;
   store('sound', on ? 'on' : 'off');
   if (on) [392, 494, 587, 784].forEach((f, i) => pluck(f, 0.3, i * 0.09));
-  else stopRoll();
+  else {
+    stopRoll();
+    hush();
+  }
 }
 
 /** 手応え。音を入れている人の端末だけ、小さく震わせる */
@@ -129,44 +132,162 @@ export function rattle(length: number) {
   for (let t = 0; t < length; t += 0.045) burst(500 + Math.random() * 700, 2, 0.5, 0.06, t);
 }
 
-/** 猫の声。声帯の代わりののこぎり波を、口の形を表す帯域フィルターに通し、音の高さを上げ下げする */
+/**
+ * 猫の声。声帯の代わりののこぎり波を 3 本の帯域フィルターに通し、その高さ（フォルマント）を
+ * 「に」→「や」→「ん」と動かして、口の開け閉めを表す。表の数は、長さに対する時刻と、その時の Hz。
+ */
 export type Mew = 'wake' | 'swat' | 'sleep';
-const MEWS: Record<Mew, { from: number; peak: number; to: number; length: number; volume: number; mouth: number }> = {
-  // 「にゃあ」。起きた時
-  wake: { from: 520, peak: 840, to: 600, length: 0.42, volume: 0.16, mouth: 1250 },
-  // 「みっ」。パンチの時は短く控えめに
-  swat: { from: 640, peak: 900, to: 760, length: 0.16, volume: 0.1, mouth: 1500 },
-  // 「ふにゃ」。寝床へ戻る時は低く小さく
-  sleep: { from: 420, peak: 520, to: 340, length: 0.5, volume: 0.09, mouth: 900 },
+type Line = readonly (readonly [at: number, hz: number])[];
+const MEWS: Record<Mew, { length: number; volume: number; pitch: Line; mouth: readonly [Line, Line, Line] }> = {
+  // 「にゃあ？」。起きた時。しり上がりに呼びかける
+  wake: {
+    length: 0.52,
+    volume: 0.2,
+    pitch: [[0, 560], [0.18, 690], [0.5, 820], [0.78, 760], [1, 640]],
+    mouth: [
+      [[0, 320], [0.16, 420], [0.42, 980], [0.75, 860], [1, 420]],
+      [[0, 2500], [0.16, 2650], [0.42, 1900], [0.75, 1600], [1, 1150]],
+      [[0, 3500], [0.42, 3300], [1, 2900]],
+    ],
+  },
+  // 「みっ」。猫パンチの時。短く、口はあまり開けない
+  swat: {
+    length: 0.16,
+    volume: 0.26,
+    pitch: [[0, 760], [0.4, 980], [1, 860]],
+    mouth: [[[0, 340], [0.5, 520], [1, 380]], [[0, 2300], [0.5, 2750], [1, 2500]], [[0, 3400], [1, 3600]]],
+  },
+  // 「ふにゃ…」。寝る時。低く下がって、口を閉じる
+  sleep: {
+    length: 0.6,
+    volume: 0.17,
+    pitch: [[0, 470], [0.25, 560], [0.6, 500], [1, 360]],
+    mouth: [
+      [[0, 300], [0.3, 640], [0.65, 560], [1, 300]],
+      [[0, 1900], [0.3, 1700], [0.65, 1350], [1, 950]],
+      [[0, 3000], [1, 2600]],
+    ],
+  },
 };
+/** 口の 3 つの響きの、鋭さと大きさ */
+const MOUTH = [
+  { q: 4, gain: 0.8 },
+  { q: 6, gain: 1.7 },
+  { q: 7, gain: 1.1 },
+];
+/** 折れ線の角を丸めて、声らしくなめらかに移る曲線にする */
+function glide(line: Line, k: number): Float32Array<ArrayBuffer> {
+  const slope = (i: number) => {
+    const [a, b] = [line[Math.max(i - 1, 0)], line[Math.min(i + 1, line.length - 1)]];
+    return (b[1] - a[1]) / (b[0] - a[0]);
+  };
+  return Float32Array.from({ length: 64 }, (_, n) => {
+    const t = n / 63;
+    const i = Math.min(line.findLastIndex(([at]) => at <= t), line.length - 2);
+    const [[t0, v0], [t1, v1]] = [line[i], line[i + 1]];
+    const w = t1 - t0;
+    const u = (t - t0) / w;
+    const v =
+      (2 * u ** 3 - 3 * u ** 2 + 1) * v0 + (u ** 3 - 2 * u ** 2 + u) * w * slope(i) +
+      (3 * u ** 2 - 2 * u ** 3) * v1 + (u ** 3 - u ** 2) * w * slope(i + 1);
+    return v * k;
+  });
+}
 let lastMew = -10;
+/** 今鳴いている声の出口。音を切った時に、途中で止める */
+let throatOut: GainNode | null = null;
+function hush() {
+  if (!throatOut || !ctx) return;
+  throatOut.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
+  throatOut = null;
+}
 
+/** 続けて押されてもうるさくないよう、猫パンチの声は 3 秒に 1 回まで */
 export function mew(kind: Mew) {
   const c = ready();
   if (!c) return;
-  // 連打してもうるさくならないよう、間をあける
   const now = c.currentTime;
-  if (now - lastMew < (kind === 'swat' ? 1.6 : 0.4)) return;
+  // 肉球が当たる「ぽふっ」は、毎回
+  if (kind === 'swat') burst(420, 1.1, 0.42, 0.07, 0.15, 0.2);
+  if (now - lastMew < (kind === 'swat' ? 3 : 0.4)) return;
   lastMew = now;
   const m = MEWS[kind];
-  const osc = c.createOscillator();
-  osc.type = 'sawtooth';
-  osc.frequency.setValueAtTime(m.from, now);
-  osc.frequency.exponentialRampToValueAtTime(m.peak, now + m.length * 0.35);
-  osc.frequency.exponentialRampToValueAtTime(m.to, now + m.length);
-  const mouth = c.createBiquadFilter();
-  mouth.type = 'bandpass';
-  mouth.Q.value = 3;
-  mouth.frequency.setValueAtTime(m.mouth * 0.7, now);
-  mouth.frequency.linearRampToValueAtTime(m.mouth, now + m.length * 0.4);
-  const gain = c.createGain();
-  gain.gain.setValueAtTime(0, now);
-  gain.gain.linearRampToValueAtTime(m.volume, now + 0.04);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + m.length);
-  osc.connect(mouth).connect(gain);
-  send(gain, 0.25);
-  osc.start(now);
-  osc.stop(now + m.length + 0.05);
+  // 同じ声が続かないよう、高さと長さを少しずつ変える
+  const high = 0.95 + Math.random() * 0.1;
+  const length = m.length * (0.92 + Math.random() * 0.16);
+  const start = now + (kind === 'swat' ? 0.03 : 0.06);
+  const draw = (param: AudioParam, line: Line, k = 1) => param.setValueCurveAtTime(glide(line, k), start, length);
+
+  const exit = c.createGain();
+  send(exit, 0.25);
+  throatOut = exit;
+  const throat = c.createOscillator();
+  throat.type = 'sawtooth';
+  draw(throat.frequency, m.pitch, high);
+  // 声のふるえ。伸ばすほど大きくなる
+  const shake = c.createOscillator();
+  shake.frequency.value = 6.5;
+  const depth = c.createGain();
+  depth.gain.setValueAtTime(0, start);
+  depth.gain.linearRampToValueAtTime(14, start + length);
+  shake.connect(depth).connect(throat.frequency);
+  // 息
+  const breath = c.createBufferSource();
+  breath.buffer = noise;
+  const air = c.createGain();
+  air.gain.value = 0.05;
+  breath.connect(air);
+
+  const voice = c.createGain();
+  voice.gain.setValueAtTime(0, start);
+  voice.gain.linearRampToValueAtTime(m.volume * 0.55, start + length * 0.12);
+  voice.gain.linearRampToValueAtTime(m.volume, start + length * 0.4);
+  voice.gain.linearRampToValueAtTime(m.volume * 0.7, start + length * 0.75);
+  voice.gain.linearRampToValueAtTime(0, start + length);
+  MOUTH.forEach(({ q, gain }, i) => {
+    const filter = c.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = q;
+    draw(filter.frequency, m.mouth[i], high);
+    const level = c.createGain();
+    level.gain.value = gain;
+    throat.connect(filter);
+    air.connect(filter);
+    filter.connect(level).connect(voice);
+  });
+  voice.connect(exit);
+  const end = start + length + 0.02;
+  for (const node of [throat, shake, breath]) {
+    node.start(start);
+    node.stop(end);
+  }
+  if (kind === 'sleep') purr(c, end + 0.05, exit);
+}
+
+/** のどを鳴らす。低い雑音を 1 秒に 25 回ほど震わせ、吸う・吐くで 2 回ふくらませる */
+function purr(c: AudioContext, start: number, exit: AudioNode) {
+  const src = c.createBufferSource();
+  src.buffer = noise;
+  src.loop = true;
+  const chest = c.createBiquadFilter();
+  chest.type = 'bandpass';
+  chest.frequency.value = 230;
+  chest.Q.value = 0.9;
+  const beat = c.createOscillator();
+  beat.frequency.value = 25;
+  const flutter = c.createGain();
+  flutter.gain.value = 0.5;
+  const pulse = c.createGain();
+  pulse.gain.value = 0.5;
+  beat.connect(flutter).connect(pulse.gain);
+  const level = c.createGain();
+  level.gain.setValueAtTime(0, start);
+  for (const [at, v] of [[0.3, 0.2], [0.75, 0.05], [1.15, 0.15], [1.9, 0]]) level.gain.linearRampToValueAtTime(v, start + at);
+  src.connect(chest).connect(pulse).connect(level).connect(exit);
+  for (const node of [src, beat]) {
+    node.start(start);
+    node.stop(start + 1.95);
+  }
 }
 
 let roll: { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode } | null = null;
