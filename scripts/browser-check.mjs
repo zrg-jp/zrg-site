@@ -1854,6 +1854,26 @@ async function noWebgl(t) {
   t.ok('代替表示の説明が、操作を伝える', /スライダーを動かすと/.test(await t.text('[data-label]')));
 }
 
+async function reread(t) {
+  const { page } = t;
+  await page.goto(`${BASE}/notes/about-this-site/`);
+  const finish = () => page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await finish();
+  await t.until(() => document.querySelector('[data-count]').textContent === '1');
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await t.until(() => !document.querySelector('.reader a[data-past]'));
+
+  const report = await page.context().newPage();
+  await report.goto(`${BASE}/#log`);
+  await report.locator('[data-report-clear]').click();
+  await t.until(() => document.querySelector('[data-count]').textContent === '0');
+  await finish();
+  await t.until(() => !document.querySelector('.reader a:not([data-past])'));
+  const found = await t.found();
+  t.ok('別タブで記録を消しても、同じ記事を再読すると記録される', found.join() === 'note', JSON.stringify(found));
+  await report.close();
+}
+
 /** 記事から戻る・別のタブ・保存できない環境で、寄り道の記録が上書きされない */
 async function sync(t) {
   const { page } = t;
@@ -2455,6 +2475,7 @@ jobs.push(['sp390-rulerRestore', { ...sizes.sp390, webgl: false, calm: true }, r
 jobs.push(['sp390-rulerRestoreAnimated', { ...sizes.sp390, webgl: false, calm: true }, (t) => rulerRestore(t, true)]);
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);
+jobs.push(['pc1440-reread', { ...sizes.pc1440, calm: true, webgl: false }, reread]);
 jobs.push(['pc1440-raceBest', { ...sizes.pc1440, webgl: false, calm: true }, raceBest]);
 jobs.push(['pc1440-noStorage', { ...sizes.pc1440, webgl: false }, noStorage]);
 jobs.push(['pc1440-soundStops', { ...sizes.pc1440, webgl: false }, soundStops]);
