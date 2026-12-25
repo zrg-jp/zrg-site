@@ -38,6 +38,8 @@ export function start(root: HTMLElement) {
   let held: { index: number; along: number; to: Point } | null = null;
   /** レールの上に載せて測っている間 */
   let measuring = false;
+  // 手を離した後も動くので、最初のサイズ変更までは現在の形を使う。
+  let bent: 'live' | { points: Point[]; width: number; height: number; unit: number } | null = null;
   let beforeMeasure: { points: Point[]; unit: number; restoreUntil?: number } | null = null;
   // 球が届くまでは、たたんだまま置いておく
   let asleep = !isCalm() && !('live' in zone.dataset);
@@ -118,11 +120,24 @@ export function start(root: HTMLElement) {
   function rebuild(jump: boolean) {
     letters = split(input.value.trim());
     if (!letters.length) letters = ['寄', 'り', '道'];
-    // 画面の大きさや節の数が変わったら、以前の座標は使えない。
-    if (jump || beforeMeasure?.points.length !== letters.length + 1) beforeMeasure = null;
-    const full = Math.min(190, Math.max(64, (width * 1.7) / letters.length), height * 0.58);
-    unitGoal = full;
-    goal = measuring ? alongRail() : folded();
+    if (jump && bent && bent !== 'live') {
+      // 回転のたびに縮み続けないよう、曲げたときの枠を基準に縦横同じ比率で移す。
+      const saved = bent;
+      const scale = Math.min(width / saved.width, height / saved.height);
+      unitGoal = saved.unit * scale;
+      goal = saved.points.map(({ x, y }) => ({
+        x: x * scale + (width - saved.width * scale) / 2,
+        y: y * scale + (height - saved.height * scale) / 2,
+      }));
+      if (measuring) {
+        beforeMeasure = { points: goal, unit: unitGoal };
+        goal = alongRail();
+      } else beforeMeasure = null;
+    } else {
+      if (jump || beforeMeasure?.points.length !== letters.length + 1) beforeMeasure = null;
+      unitGoal = Math.min(190, Math.max(64, (width * 1.7) / letters.length), height * 0.58);
+      goal = measuring ? alongRail() : folded();
+    }
     if (jump || joints.length !== goal.length) {
       unit = unitGoal;
       joints = goal.map((p) => ({ ...p, px: p.x, py: p.y }));
@@ -397,6 +412,9 @@ export function start(root: HTMLElement) {
     if (!target) return;
     canvas.setPointerCapture(e.pointerId);
     stopMeasuring();
+    asleep = false;
+    beforeMeasure = null;
+    bent = 'live';
     goal = null;
     held = { ...target, to: p };
     canvas.style.cursor = 'grabbing';
@@ -427,12 +445,14 @@ export function start(root: HTMLElement) {
 
   input.value = name.words;
   input.addEventListener('input', () => {
+    bent = null;
     name.set(input.value);
     if (name.words !== FIRST_WORDS) find('ruler');
     rebuild(false);
   });
   input.addEventListener('change', () => name.own && log(`折れ尺に「${name.own}」と書いた`));
   fold.addEventListener('input', () => {
+    bent = null;
     stopMeasuring();
     asleep = false;
     rebuild(false);
@@ -490,7 +510,13 @@ export function start(root: HTMLElement) {
 
   new ResizeObserver(() => {
     const box = canvas.getBoundingClientRect();
+    if (!box.width || !box.height) return;
     if (Math.abs(box.width - width) < 1 && Math.abs(box.height - height) < 1) return;
+    if (held) drop();
+    if (bent === 'live') {
+      const saved = beforeMeasure ?? { points: joints, unit };
+      bent = { points: saved.points, unit: saved.unit, width, height };
+    }
     width = box.width;
     height = box.height;
     canvas.width = Math.round(width * devicePixelRatio);
