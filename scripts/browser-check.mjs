@@ -519,6 +519,38 @@ async function rulerEdge(t) {
   t.ok('左端へ引いてもまっすぐな 2 節が重ならない', (await t.text('[data-gap]')) === '40', await t.text('[data-gap]'));
 }
 
+async function rulerRotate(t) {
+  const { page } = t;
+  await t.home();
+  await t.show('#ruler');
+  const canvas = page.locator('.ruler canvas');
+  await page.locator('#ruler canvas[aria-label*="と 1 文字ずつ"]').waitFor();
+  await page.locator('#ruler-text').fill('旅行');
+  await page.locator('#ruler-fold').fill('20');
+  await page.evaluate(() => document.fonts.ready);
+  await t.until(() => document.querySelector('[data-gap]').textContent === '38');
+  await page.waitForTimeout(1500);
+  const { x, y, width, height } = await canvas.boundingBox();
+  const from = { x: x + width - 50, y: y + height / 2 + 20 };
+  await t.drag(line(from, { x: x + width / 2, y: y + height / 2 }, 10), 500);
+  await page.waitForTimeout(2500);
+  const gap = await t.text('[data-gap]');
+  t.ok('右端を曲げて尺が縮む', Number(gap) < 38, `38 → ${gap} cm`);
+  const image = () => canvas.evaluate((c) => c.toDataURL());
+  const bent = await image();
+  await t.shot('bent');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await t.until((w) => document.querySelector('.ruler canvas').width > w, width);
+  await t.show('#ruler');
+  await t.shot('wide');
+  const wide = await t.text('[data-gap]');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await t.show('#ruler');
+  await t.shot('back');
+  const back = await t.text('[data-gap]');
+  t.ok('縦横を切り替えても曲げた形を保つ', wide === gap && back === gap && (await image()) === bent, `${gap} → ${wide} → ${back} cm`);
+}
+
 async function rulerRestore(t, animate = false) {
   const { page } = t;
   await t.home();
@@ -2416,6 +2448,8 @@ for (const name of ['pc1440', 'pc1024']) jobs.push([`${name}-raceLow`, { ...size
 for (const [name, size] of Object.entries(sizes)) {
   jobs.push([`${name}-raceLayout`, { ...size, webgl: false }, raceLayout]);
 }
+jobs.push(['sp390-rulerRotate', { ...sizes.sp390, webgl: false }, rulerRotate]);
+jobs.push(['sp390-rulerRotateCalm', { ...sizes.sp390, webgl: false, calm: true }, rulerRotate]);
 jobs.push(['sp390-rulerEdge', { ...sizes.sp390, webgl: false, calm: true }, rulerEdge]);
 jobs.push(['sp390-rulerRestore', { ...sizes.sp390, webgl: false, calm: true }, rulerRestore]);
 jobs.push(['sp390-rulerRestoreAnimated', { ...sizes.sp390, webgl: false, calm: true }, (t) => rulerRestore(t, true)]);
