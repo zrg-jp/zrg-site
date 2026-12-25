@@ -828,6 +828,16 @@ async function orrery(t) {
   await t.until(() => document.querySelector('[data-orrery]').dataset.done === '16/16', null, 45000);
   t.ok('天体模型が 16 サンプルまで描けて止まる', true);
   await t.shot('work-orrery');
+  if (t.touch) {
+    const view = await page.locator('[data-view]').boundingBox();
+    const x = view.x + view.width / 2;
+    const y = view.y + view.height / 2;
+    const top = await page.evaluate(() => scrollY);
+    await t.drag([{ x, y }, { x, y: y - 130 }], 200);
+    await t.until((top) => scrollY > top, top);
+    t.ok('縦スクロールでは天体模型を回したことにならない', !(await t.found()).includes('orrery'));
+    await t.show('[data-orrery]');
+  }
   await page.locator('#o-frame').fill('0');
   await page.locator('#o-samples').fill('0');
   await page.locator('#o-shutter').fill('50');
@@ -839,11 +849,7 @@ async function orrery(t) {
     command,
   );
   const view = await page.locator('[data-view]').boundingBox();
-  await page.mouse.move(view.x + 60, view.y + 60);
-  await page.mouse.down();
-  await page.mouse.move(view.x + 60 + view.width / 4, view.y + 60, { steps: 4 });
-  await page.waitForTimeout(200);
-  await page.mouse.up();
+  await t.drag([{ x: view.x + 60, y: view.y + 60 }, { x: view.x + 60 + view.width / 4, y: view.y + 60 }], 200);
   t.ok('絵をなぞるとフレームが進む', Math.abs(Number(await t.text('[data-out="frame"]')) - 45) <= 2, await t.text('[data-out="frame"]'));
   t.ok('寄り道「天体模型」が記録される', (await t.found()).includes('orrery'));
   await page.locator('[data-real]').check();
