@@ -21,6 +21,7 @@ export function start(root: HTMLElement) {
   const fold = need<HTMLInputElement>(root, '#ruler-fold');
   const measureButton = need<HTMLButtonElement>(root, '[data-measure]');
   const note = need<HTMLElement>(root, '[data-ruler-note]');
+  const defaultNote = note.textContent;
   const readPath = need<HTMLElement>(root, '[data-path]');
   const readGap = need<HTMLElement>(root, '[data-gap]');
   const readRate = need<HTMLElement>(root, '[data-rate]');
@@ -382,11 +383,15 @@ export function start(root: HTMLElement) {
     }
     return target;
   };
+  const setMeasuring = (active: boolean) => {
+    measuring = active;
+    measureButton.textContent = measuring ? '元の形に戻す' : 'レールを測る';
+    note.textContent = measuring ? 'いまの青いレールに載せています' : defaultNote;
+  };
   const stopMeasuring = () => {
     if (!measuring) return;
-    measuring = false;
+    setMeasuring(false);
     beforeMeasure = null;
-    measureButton.textContent = 'レールを測る';
   };
 
   // 尺に触れたときだけスクロールを止める。余白ではページがそのまま動く
@@ -444,12 +449,8 @@ export function start(root: HTMLElement) {
         ? { points: goal, unit: unitGoal }
         : { points: joints.map(({ x, y }) => ({ x, y })), unit };
     }
-    measuring = !measuring;
+    setMeasuring(!measuring);
     asleep = false;
-    measureButton.textContent = measuring ? '元の形に戻す' : 'レールを測る';
-    note.textContent = measuring
-      ? 'いまの青いレールに載せています'
-      : '書いた言葉はこのページのどこかに紛れ込みます';
     if (!measuring && beforeMeasure) {
       goal = beforeMeasure.points;
       unitGoal = beforeMeasure.unit;

@@ -571,6 +571,7 @@ async function ruler(t, touch) {
   const first = await rate();
   t.ok('球が届くと伸びる', first < folded * 0.6, `${folded} → ${first}`);
   await t.shot('ruler');
+  const defaultNote = await t.text('[data-ruler-note]');
   await page.locator('#ruler-fold').fill('80');
   await t.until((r) => Number(document.querySelector('[data-rate]').textContent) > r * 1.3, first);
   t.ok('「たたむ」で寄り道率が上がる', true, `${first} → ${await rate()}`);
@@ -585,6 +586,7 @@ async function ruler(t, touch) {
   t.ok('測った値と計算の値を、並べて説明する', true);
   await t.shot('ruler-measure');
   await page.locator('[data-measure]').click();
+  t.ok('元の形に戻すと案内も戻る', (await t.text('[data-ruler-note]')) === defaultNote);
 
   // 1 文字・2 文字でも、測定が完了条件に届いて描画が止まる
   for (const text of ['寄', '寄り']) {
@@ -598,6 +600,16 @@ async function ruler(t, touch) {
     t.ok(`折れ尺が「${text}」だけでも、測定が終わって描画が止まる`, frames <= 3, `${frames} フレーム`);
     await page.locator('[data-measure]').click();
   }
+
+  await page.locator('#ruler-text').fill('旅行');
+  await page.locator('#ruler-fold').fill('20');
+  await page.locator('[data-measure]').click();
+  await t.until(() => /レースの計算では/.test(document.querySelector('[data-ruler-note]').textContent));
+  await page.locator('#ruler-fold').fill('80');
+  await page.locator('#ruler-text').fill('旅');
+  await t.until(() => document.querySelector('[data-rate]').textContent === '1.00');
+  const note = await t.text('[data-ruler-note]');
+  t.ok('「たたむ」で測定を解除すると案内も戻る', note === defaultNote, note);
 
   await page.locator('#ruler-text').fill('寄り道');
   await t.until(() => document.querySelector('[data-path]').textContent === '60');
