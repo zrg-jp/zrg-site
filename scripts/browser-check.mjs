@@ -9,7 +9,10 @@ import { chromium } from 'playwright';
 
 const BASE = process.env.BASE ?? 'http://localhost:4517';
 const SHOTS = 'tmp/screenshots';
+/** 寝床の猫の目視確認用 */
+const CAT_SHOTS = 'tmp/t890';
 mkdirSync(SHOTS, { recursive: true });
+mkdirSync(CAT_SHOTS, { recursive: true });
 
 const sizes = {
   pc1440: { width: 1440, height: 900 },
@@ -59,6 +62,7 @@ async function session(name, { width, height, touch = false, calm = false, night
       passed.push(detail ? `${label}（${detail}）` : label);
     },
     shot: (label) => page.screenshot({ path: `${SHOTS}/${name}-${label}.png` }),
+    catShot: (label) => page.screenshot({ path: `${CAT_SHOTS}/${name}-${label}.png` }),
     async home() {
       await page.goto(BASE);
       await page.waitForSelector(`[data-race][data-ready="${webgl ? '3d' : 'svg'}"]`, { timeout: 25000 });
@@ -1851,6 +1855,218 @@ async function layout(t) {
   await page.screenshot({ path: `${SHOTS}/full-${page.viewportSize().width}.png`, fullPage: true });
 }
 
+// --- 寝床の猫 ---
+const cat = {
+  mode: (page) => page.locator('[data-cat]').getAttribute('data-mode'),
+  /** 足もとの中央（画面の px） */
+  feet: (page) =>
+    page.locator('[data-cat]').evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.bottom };
+    }),
+  /** 猫パンチや昼寝のような一瞬の状態を取りこぼさないよう、状態の履歴を残す */
+  async trace(page) {
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-cat]');
+      window.__modes = [el.dataset.mode];
+      new MutationObserver(() => {
+        if (window.__modes.at(-1) !== el.dataset.mode) window.__modes.push(el.dataset.mode);
+      }).observe(el, { attributes: true, attributeFilter: ['data-mode'] });
+    });
+  },
+  modes: (page) => page.evaluate(() => window.__modes),
+  until: (t, mode, timeout = 10000) => t.until((m) => document.querySelector('[data-cat]').dataset.mode === m, mode, timeout),
+};
+/** 音の源（発振器）の開始を数える。猫の声は発振器で作る */
+const oscProbe = () => {
+  window.__osc = 0;
+  const start = OscillatorNode.prototype.start;
+  OscillatorNode.prototype.start = function (...a) {
+    window.__osc++;
+    return start.apply(this, a);
+  };
+};
+
+async function catPc(t) {
+  const { page } = t;
+  await page.addInitScript(oscProbe);
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  await cat.trace(page);
+  const bed = page.locator('[data-cat-bed]');
+  t.ok('初めての訪問では、猫は寝ている', (await cat.mode(page)) === 'sleep' && (await page.evaluate(() => localStorage.getItem('zrg:cat'))) === null);
+  t.ok('寝床は、ボタンで、寝ている猫を起こすと伝える', (await bed.getAttribute('aria-label')) === '寝ている猫を起こす' && (await bed.evaluate((e) => e.tagName)) === 'BUTTON');
+  t.ok('寝ている猫に zZ が出る', (await page.locator('.cat__z i').first().isVisible()));
+  const box = await bed.boundingBox();
+  const vp = page.viewportSize();
+  t.ok('寝床は画面の左下に収まる', box.x >= 0 && box.y + box.height <= vp.height && box.x + box.width < vp.width / 3, JSON.stringify(box));
+  const z = await page.evaluate(() => {
+    const z = (s) => Number(getComputedStyle(document.querySelector(s)).zIndex);
+    return { bed: z('[data-cat-bed]'), cat: z('[data-cat]'), parts: z('[data-parts]'), header: z('.header'), shutter: z('[data-shutter]'), cover: getComputedStyle(document.querySelector('[data-cat]')).pointerEvents };
+  });
+  t.ok('猫は押せず、ヘッダーより上、シャッターより下', z.cover === 'none' && z.cat > z.header && z.cat < z.shutter, JSON.stringify(z));
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-cat-bed]') !== null, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  t.ok('寝ている猫の上を押しても、寝床のボタンに届く', hit);
+  await t.noOverflow('寝ている時');
+  await t.catShot('day-sleep');
+
+  // 音を切ったままでは、起こしても鳴らない
+  await bed.click();
+  await cat.until(t, 'sit');
+  t.ok('寝床を押すと、猫が起きて座る（起きる → 座る）', (await cat.modes(page)).join() === 'sleep,wake,sit', (await cat.modes(page)).join());
+  t.ok('起きた猫の寝床は、猫を戻すと伝え、保存される', (await bed.getAttribute('aria-label')) === '猫を寝床へ戻す' && (await page.evaluate(() => localStorage.getItem('zrg:cat'))) === 'awake');
+  t.ok('音が切れている間は、猫は鳴かない', (await page.evaluate(() => window.__osc)) === 0);
+  await t.catShot('day-awake-sit');
+
+  // 追いかける
+  await page.mouse.move(700, 300);
+  await page.mouse.move(820, 360, { steps: 10 });
+  await cat.until(t, 'walk', 3000);
+  await t.catShot('day-walk');
+  await t.until(() => document.querySelector('[data-cat]').dataset.mode === 'sit', null, 8000);
+  const p = { x: 820, y: 360 };
+  const f = await cat.feet(page);
+  t.ok('カーソルの少し後ろの斜め下で止まる', Math.abs(f.x - (p.x - 44)) < 12 && Math.abs(f.y - (p.y + 46)) < 12, JSON.stringify(f));
+  await t.catShot('day-follow');
+  // 猫の下のリンクも押せる
+  const under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.cat') === null, f);
+  t.ok('猫の下にあるものは、猫に遮られない', under);
+  await page.mouse.move(1100, 500, { steps: 12 });
+  await t.until(() => document.querySelector('[data-cat]').dataset.mode === 'sit', null, 8000);
+  const g = await cat.feet(page);
+  t.ok('カーソルが動くと、ついて来る', g.x > f.x + 100, `${Math.round(f.x)} → ${Math.round(g.x)}`);
+
+  // クリックの反応
+  await page.mouse.click(300, 200);
+  t.ok('ページをクリックすると、猫パンチをする', (await cat.modes(page)).includes('swat'), (await cat.modes(page)).join());
+  await page.waitForTimeout(700);
+  t.ok('猫パンチのあと、また追いかけ始める（クリックでカーソルも動く）', ['sit', 'walk'].includes(await cat.mode(page)));
+  // 追従中でも、リンクやボタンのクリックは普通に届く
+  await page.locator('[data-sound]').click();
+  t.ok('追従中でもボタンが押せる（音のスイッチ）', (await page.locator('[data-sound]').getAttribute('aria-pressed')) === 'true');
+  await page.locator('[data-sound]').click();
+
+  // 昼寝
+  await cat.until(t, 'nap', 9000);
+  t.ok('カーソルが 4 秒ほど止まると、昼寝する', true);
+  await t.catShot('day-nap');
+  t.ok('昼寝の猫に zZ が出る', await page.locator('.cat__z i').first().isVisible());
+  await page.mouse.move(600, 200, { steps: 6 });
+  await t.until(() => document.querySelector('[data-cat]').dataset.mode !== 'nap', null, 3000);
+  t.ok('カーソルが動くと、昼寝から起きる', true);
+
+  // 再読込で、起きたまま戻る
+  await page.reload();
+  await page.waitForSelector('[data-cat][data-mode="sit"]', { timeout: 15000 });
+  const b2 = await bed.boundingBox();
+  const f2 = await cat.feet(page);
+  t.ok('再読込しても、起きたまま寝床に座っている', Math.abs(f2.x - (b2.x + b2.width / 2)) < 2 && f2.y > b2.y);
+
+  // 夜
+  await page.evaluate(() => {
+    document.documentElement.dataset.light = 'night';
+  });
+  await page.mouse.move(700, 300);
+  await page.mouse.move(760, 340, { steps: 8 });
+  await t.until(() => document.querySelector('[data-cat]').dataset.mode === 'sit' && document.querySelector('[data-cat]').dataset.face, null, 10000);
+  await page.waitForTimeout(400);
+  await t.catShot('night-follow');
+  const eye = await page.evaluate(() => getComputedStyle(document.querySelector('.cat__eye')).fill);
+  t.ok('夜は、猫の目がやさしい色に光る', /255, 211, 106/.test(eye), eye);
+  await page.evaluate(() => {
+    document.documentElement.dataset.light = 'day';
+  });
+
+  // 音。入れると、起きた時とクリックの時に鳴く
+  await page.locator('[data-sound]').click();
+  const base = await page.evaluate(() => window.__osc);
+  await page.keyboard.press('Escape');
+  await cat.until(t, 'home', 2000);
+  await cat.until(t, 'sleep', 8000);
+  t.ok('Escape で寝床へ歩いて戻り、寝る。保存も寝たに変わる', (await page.evaluate(() => localStorage.getItem('zrg:cat'))) === 'asleep' && (await bed.getAttribute('aria-label')) === '寝ている猫を起こす');
+  t.ok('寝る時に、小さな声で鳴く', (await page.evaluate(() => window.__osc)) > base);
+  const bed2 = await bed.boundingBox();
+  const f3 = await cat.feet(page);
+  t.ok('寝床に戻った猫は、寝床の上にいる', Math.abs(f3.x - (bed2.x + bed2.width / 2)) < 2 && f3.y > bed2.y && f3.y < bed2.y + bed2.height);
+  const n0 = await page.evaluate(() => window.__osc);
+  await page.waitForTimeout(600);
+  await bed.focus();
+  await page.keyboard.press('Enter');
+  await cat.until(t, 'sit', 3000);
+  t.ok('キーボード（Enter）でも起こせて、起きた時に鳴く', (await page.evaluate(() => window.__osc)) > n0);
+  const n1 = await page.evaluate(() => window.__osc);
+  await page.mouse.move(900, 300, { steps: 6 });
+  await page.waitForTimeout(1800);
+  await page.mouse.click(400, 300);
+  await page.mouse.click(420, 310);
+  await page.mouse.click(440, 320);
+  t.ok('クリックの時に鳴くが、続けて押しても 1 回だけ', (await page.evaluate(() => window.__osc)) - n1 === 1, String((await page.evaluate(() => window.__osc)) - n1));
+  // 寝床で寝かせる
+  await bed.click();
+  await cat.until(t, 'sleep', 8000);
+  t.ok('寝床をもう一度押しても、寝床へ戻って寝る', (await page.evaluate(() => localStorage.getItem('zrg:cat'))) === 'asleep');
+  await page.evaluate(() => (document.documentElement.dataset.light = 'night'));
+  await page.waitForTimeout(200);
+  await t.catShot('night-sleep');
+}
+
+async function catTouch(t) {
+  const { page } = t;
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  t.ok('指の端末でも、猫は寝ている', (await cat.mode(page)) === 'sleep');
+  const box = await page.locator('[data-cat-bed]').boundingBox();
+  const vp = page.viewportSize();
+  t.ok('寝床は画面の左下の隅にあり、画面を覆わない', box.x < 20 && box.y + box.height <= vp.height && box.width <= 80 && box.height <= 60, JSON.stringify(box));
+  await t.noOverflow('寝ている時');
+  await t.catShot('day-sleep');
+  await page.locator('[data-cat-bed]').tap();
+  await cat.until(t, 'sit');
+  const f = await cat.feet(page);
+  await page.waitForTimeout(300);
+  const drag = await t.page.evaluate(() => [innerWidth / 2, innerHeight / 2]);
+  await t.drag(line({ x: drag[0], y: drag[1] }, { x: drag[0] + 60, y: drag[1] - 60 }), 80);
+  await page.waitForTimeout(800);
+  const g = await cat.feet(page);
+  t.ok('指では追いかけず、猫は寝床に座ったまま', Math.hypot(g.x - f.x, g.y - f.y) < 2 && (await cat.mode(page)) === 'sit', `${JSON.stringify(f)} → ${JSON.stringify(g)}`);
+  await t.catShot('day-awake');
+  await t.noOverflow('起きている時');
+  await page.evaluate(() => (document.documentElement.dataset.light = 'night'));
+  await page.waitForTimeout(200);
+  await t.catShot('night-awake');
+  await page.locator('[data-cat-bed]').tap();
+  await cat.until(t, 'sleep');
+  t.ok('もう一度押すと寝る', true);
+  await t.catShot('night-sleep');
+}
+
+async function catCalm(t) {
+  const { page } = t;
+  await t.home();
+  await page.locator('[data-cat-bed]').click();
+  await cat.until(t, 'sit');
+  const f = await cat.feet(page);
+  await page.mouse.move(700, 300);
+  await page.mouse.move(900, 400, { steps: 8 });
+  await page.waitForTimeout(900);
+  const g = await cat.feet(page);
+  t.ok('動きを減らす設定では、追いかけず寝床に座ったまま', Math.hypot(g.x - f.x, g.y - f.y) < 2 && (await cat.mode(page)) === 'sit');
+  await page.mouse.click(300, 200);
+  await page.waitForTimeout(300);
+  t.ok('クリックにも反応しない', (await cat.mode(page)) === 'sit');
+  const running = await page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter((a) => a.playState === 'running' && a.effect.target.closest?.('.cat, .cat-bed'))
+      .map((a) => a.animationName ?? a.transitionProperty),
+  );
+  t.ok('猫の動くアニメーションがない', running.length === 0, running.join());
+  await t.catShot('awake');
+  await page.keyboard.press('Escape');
+  await cat.until(t, 'sleep', 5000);
+  t.ok('Escape で寝る', true);
+}
+
 async function night(t) {
   await t.home();
   await settled(t.page);
@@ -1876,6 +2092,9 @@ for (const [name, size] of Object.entries(sizes)) {
   jobs.push([`${name}-raceLayout`, { ...size, webgl: false }, raceLayout]);
 }
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
+jobs.push(['pc1440-cat', { ...sizes.pc1440, webgl: false }, catPc]);
+jobs.push(['sp390-cat', { ...sizes.sp390, webgl: false }, catTouch]);
+jobs.push(['calm1440-cat', { ...sizes.pc1440, webgl: false, calm: true }, catCalm]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);
 jobs.push(['pc1440-noStorage', { ...sizes.pc1440, webgl: false }, noStorage]);
 jobs.push(['pc1440-soundStops', { ...sizes.pc1440, webgl: false }, soundStops]);

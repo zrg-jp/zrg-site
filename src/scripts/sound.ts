@@ -129,6 +129,46 @@ export function rattle(length: number) {
   for (let t = 0; t < length; t += 0.045) burst(500 + Math.random() * 700, 2, 0.5, 0.06, t);
 }
 
+/** 猫の声。声帯の代わりののこぎり波を、口の形を表す帯域フィルターに通し、音の高さを上げ下げする */
+export type Mew = 'wake' | 'swat' | 'sleep';
+const MEWS: Record<Mew, { from: number; peak: number; to: number; length: number; volume: number; mouth: number }> = {
+  // 「にゃあ」。起きた時
+  wake: { from: 520, peak: 840, to: 600, length: 0.42, volume: 0.16, mouth: 1250 },
+  // 「みっ」。パンチの時は短く控えめに
+  swat: { from: 640, peak: 900, to: 760, length: 0.16, volume: 0.1, mouth: 1500 },
+  // 「ふにゃ」。寝床へ戻る時は低く小さく
+  sleep: { from: 420, peak: 520, to: 340, length: 0.5, volume: 0.09, mouth: 900 },
+};
+let lastMew = -10;
+
+export function mew(kind: Mew) {
+  const c = ready();
+  if (!c) return;
+  // 連打してもうるさくならないよう、間をあける
+  const now = c.currentTime;
+  if (now - lastMew < (kind === 'swat' ? 1.6 : 0.4)) return;
+  lastMew = now;
+  const m = MEWS[kind];
+  const osc = c.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(m.from, now);
+  osc.frequency.exponentialRampToValueAtTime(m.peak, now + m.length * 0.35);
+  osc.frequency.exponentialRampToValueAtTime(m.to, now + m.length);
+  const mouth = c.createBiquadFilter();
+  mouth.type = 'bandpass';
+  mouth.Q.value = 3;
+  mouth.frequency.setValueAtTime(m.mouth * 0.7, now);
+  mouth.frequency.linearRampToValueAtTime(m.mouth, now + m.length * 0.4);
+  const gain = c.createGain();
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(m.volume, now + 0.04);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + m.length);
+  osc.connect(mouth).connect(gain);
+  send(gain, 0.25);
+  osc.start(now);
+  osc.stop(now + m.length + 0.05);
+}
+
 let roll: { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode } | null = null;
 
 /** 転がる音。速さ（m/s）に合わせて高く、大きくする */

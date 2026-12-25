@@ -62,6 +62,7 @@ Work を増やすときは、`src/data/site.ts` の `works` に足し、実演�
 | 天体模型 | `src/scripts/orrery.ts` | 回転、形（輪の傾き）、昼夜を聞く |
 | スマホ、横からの質問、字形 | `src/scripts/phone.ts`、`btw.ts`、`glyphs.ts` | 寄り道と記録を聞く |
 | 部品箱と、ぶちまける球 | `src/scripts/box.ts`、`balls.ts` | 寄り道を聞く |
+| 寝床の猫（左下で寝ていて、押すと起きてカーソルを追う） | `src/scripts/cat.ts`、`src/lib/cat.ts`、`src/components/Cat.astro`、`src/styles/cat.css` | 何も変えない。音スイッチが入っている時だけ、鳴き声を合成する |
 | 作業日報 | `src/scripts/report.ts` | すべて聞く |
 | シャッターとスプレー | `src/scripts/shutter.ts` | 昼夜を変える。言葉を聞く |
 | 記事の読み進み、記事の中のレース、404 | `src/scripts/reader.ts`、`derby.ts`、`lost.ts` | 寄り道を知らせる |
