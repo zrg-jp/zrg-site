@@ -51,8 +51,9 @@ const turns = [scrollY];
 let walked = 0;
 let last = scrollY;
 const walkPoints = (w: number, h: number) => {
-  const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
   const points = [...turns, last].slice(-80);
+  // 幅が広がってページが短くなっても、以前の折り返しまで描く。
+  const max = Math.max(1, document.documentElement.scrollHeight - innerHeight, ...points);
   const steps = points.map((y, i) => (i ? Math.abs(y - points[i - 1]) : 0));
   const total = steps.reduce((a, b) => a + b, 0) || 1;
   let x = 0;
