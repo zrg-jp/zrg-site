@@ -1,11 +1,13 @@
 ---
 import { Image } from 'astro:assets';
 import real from '../../data/orrery.png';
+import realNight from '../../data/orrery-night.png';
 ---
 
 <div class="orrery" data-orrery>
   <div class="orrery__view" data-view>
-    <Image src={real} alt="mfr で描いた天体模型。橙色の球のまわりを色の違う球が輪に沿って回る" widths={[480, 720, 960]} sizes="(max-width: 900px) 92vw, 720px" />
+    <Image src={real} alt="mfr で描いた天体模型。橙色の球のまわりを色の違う球が輪に沿って回る" widths={[480, 720, 960]} sizes="(max-width: 900px) 92vw, 720px" data-real-day />
+    <Image src={realNight} alt="夜の mfr で描いた天体模型。真ん中の橙色の球が光り、そのまわりを色の違う球が輪に沿って回る" widths={[480, 720, 960]} sizes="(max-width: 900px) 92vw, 720px" data-real-night />
     <canvas aria-hidden="true"></canvas>
     <span class="orrery__label" data-label>mfr で描いた実物</span>
   </div>
