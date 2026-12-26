@@ -290,6 +290,15 @@ function purr(c: AudioContext, start: number, exit: AudioNode) {
   }
 }
 
+/** 毛糸玉をくわえる時と、床に置く時の、やわらかい音。ほかの部品の音をじゃましない大きさにする */
+export function paw(kind: 'pick' | 'put') {
+  if (kind === 'pick') burst(900, 0.8, 0.09, 0.06, 0.08, 0.1);
+  else {
+    burst(340, 1, 0.2, 0.07, 0.17, 0.2);
+    burst(420, 1, 0.08, 0.05, 0.36, 0.2);
+  }
+}
+
 let roll: { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode } | null = null;
 
 /** 転がる音。速さ（m/s）に合わせて高く、大きくする */

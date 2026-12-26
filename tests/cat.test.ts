@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   ARRIVE,
+  DRAG_FROM,
+  DROP_TIME,
+  GRIPS,
   HOP_TIME,
   LEAVE,
   NAP_AFTER,
   OFFSET,
+  PUNCH_RANGE,
   SIZE,
   SPEED,
   SWAT_TIME,
@@ -16,10 +20,12 @@ import {
   bedtime,
   canFollow,
   doorstep,
+  dragOf,
   goal,
   hasMoved,
   height,
   isAwake,
+  isDrag,
   keep,
   moved,
   needsFrame,
@@ -28,12 +34,13 @@ import {
   toggle,
   wake,
   type Cat,
+  type Drag,
   type Point,
   type Scene,
 } from '../src/lib/cat.ts';
 
 const bed: Point = { x: 70, y: 780 };
-const scene = (over: Partial<Scene> = {}): Scene => ({ bed, pointer: null, follow: true, width: 1440, height: 900, ...over });
+const scene = (over: Partial<Scene> = {}): Scene => ({ bed, pointer: null, follow: true, drag: null, width: 1440, height: 900, ...over });
 
 /** dt 秒ずつ、total 秒ぶん進める。途中の状態もすべて返す */
 function run(cat: Cat, s: Scene, total: number, dt = 1 / 60): Cat[] {
@@ -206,28 +213,154 @@ test('カーソルの小さな揺れは動いたことにしない', () => {
   assert.equal(hasMoved({ x: 10, y: 10 }, { x: 16, y: 10 }), true);
 });
 
-test('クリックすると猫パンチ。クリックした側を向き、時間がたつと座りに戻る', () => {
+test('近くをクリックすると猫パンチ。クリックした側を向き、時間がたつと座りに戻る', () => {
   const cat = awake({ x: 500, y: 400 });
-  const punched = poke(cat, { x: 100, y: 100 }, true);
+  const punched = poke(cat, { x: 450, y: 350 }, scene());
   assert.equal(punched.mode, 'swat');
   assert.equal(punched.face, -1);
   assert.equal(last(run(punched, scene(), SWAT_TIME - 0.1)).mode, 'swat');
   assert.equal(last(run(punched, scene(), SWAT_TIME + 0.1)).mode, 'sit');
-  assert.equal(poke(cat, { x: 900, y: 100 }, true).face, 1);
+  assert.equal(poke(cat, { x: 550, y: 350 }, scene()).face, 1);
+});
+
+test('まだ遠くにいる間のクリックでは空振りせず、そのまま追いかけて着く', () => {
+  const pointer = { x: 1100, y: 300 };
+  const s = scene({ pointer });
+  const chasing = last(run(awake({ x: 300, y: 500 }), s, 0.4));
+  assert.equal(chasing.mode, 'walk');
+  const clicked = poke(chasing, pointer, s);
+  assert.equal(clicked.mode, 'walk');
+  assert.equal(clicked.swats, 0);
+  assert.deepEqual([clicked.x, clicked.y, clicked.vx, clicked.t], [chasing.x, chasing.y, chasing.vx, chasing.t], '足取りは乱れない');
+  const frames = run(clicked, s, 3);
+  assert.ok(frames.every((c) => c.mode !== 'swat'));
+  // 着いてからのクリックは、同じ場所でも猫パンチになる
+  assert.equal(poke(last(frames), pointer, s).mode, 'swat');
+});
+
+test('猫パンチの境目は足もとから 90px。追いついていれば、画面の端で少し離れていても打つ', () => {
+  const cat = awake({ x: 500, y: 400 });
+  assert.equal(poke(cat, { x: 500 + PUNCH_RANGE - 1, y: 400 }, scene()).mode, 'swat');
+  assert.equal(poke(cat, { x: 500 + PUNCH_RANGE + 40, y: 400 }, scene()).mode, 'sit');
+  for (const pointer of [{ x: 3, y: 3 }, { x: 1437, y: 3 }, { x: 3, y: 897 }, { x: 1437, y: 897 }, { x: 700, y: 400 }]) {
+    const s = scene({ pointer });
+    const there = last(run(awake({ x: 720, y: 450 }), s, 3.5));
+    assert.equal(poke(there, pointer, s).mode, 'swat', JSON.stringify(pointer));
+  }
 });
 
 test('寝ている・起きる途中・戻る途中の猫と、追いかけない時の猫は、クリックに反応しない', () => {
+  const at = { x: bed.x + 20, y: bed.y - 20 };
   for (const mode of ['sleep', 'wake', 'home', 'hop'] as const) {
     const cat = { ...awake(), mode };
-    assert.equal(poke(cat, { x: 1, y: 1 }, true), cat);
+    assert.equal(poke(cat, at, scene()), cat);
   }
   const cat = awake();
-  assert.equal(poke(cat, { x: 1, y: 1 }, false), cat);
+  assert.equal(poke(cat, at, scene({ follow: false })), cat);
 });
 
-test('昼寝中のクリックでは、猫パンチをして起きる', () => {
+test('昼寝中の近くのクリックでは猫パンチをして起き、遠くのクリックでは起きるだけ', () => {
   const napping = awake({ mode: 'nap' });
-  assert.equal(poke(napping, { x: 10, y: 10 }, true).mode, 'swat');
+  assert.equal(poke(napping, { x: bed.x + 20, y: bed.y - 40 }, scene()).mode, 'swat');
+  assert.equal(poke(napping, { x: 900, y: 100 }, scene()).mode, 'sit');
+});
+
+// --- ドラッグ ---
+const DRAGS: Drag[] = ['carry', 'tug', 'spin', 'peek'];
+const grab = { x: 600, y: 300 };
+const near = () => awake({ x: grab.x - OFFSET.x, y: grab.y + OFFSET.y });
+
+test('押したまま DRAG_FROM 以上動いた時だけ、ドラッグとみなす', () => {
+  assert.equal(isDrag(grab, { x: grab.x + DRAG_FROM - 1, y: grab.y }), false);
+  assert.equal(isDrag(grab, { x: grab.x + DRAG_FROM, y: grab.y }), true);
+  assert.equal(isDrag(grab, { x: grab.x - 6, y: grab.y + 6 }), true);
+});
+
+test('つかんだ部品で、付き合い方が決まる。目印のない所は毛糸玉', () => {
+  const on = (mark: string) => dragOf((parts) => parts.split(', ').includes(mark));
+  for (const mark of ['[data-knob]', '[data-pull]', '[data-lift]']) assert.equal(on(mark), 'tug', mark);
+  for (const mark of ['[data-view]', '[data-gear]']) assert.equal(on(mark), 'spin', mark);
+  for (const mark of ['.ruler canvas', '.glyphs__sheet', '[data-shutter] canvas']) assert.equal(on(mark), 'peek', mark);
+  assert.equal(dragOf(() => false), 'carry');
+  // レールの境目は、つまみをつかめた時だけ綱引き。余白なら毛糸玉
+  const edge = (caught: boolean) => dragOf((parts, grabbed) => parts === '[data-edge]' && (!grabbed || caught));
+  assert.deepEqual([edge(true), edge(false)], ['tug', 'carry']);
+  assert.equal(new Set(GRIPS.map(({ drag }) => drag)).size, 3);
+});
+
+for (const drag of DRAGS) {
+  test(`ドラッグ（${drag}）: 始めると付き合い、ついて動き、離すと置いて座る`, () => {
+    const begun = advance(near(), scene({ pointer: grab, drag }), 1 / 60);
+    assert.deepEqual([begun.mode, begun.drag], ['drag', drag]);
+    // 相手が動くと、ついて来る
+    const to = { x: 1000, y: 500 };
+    const frames = run(begun, scene({ pointer: to, drag }), 2);
+    assert.ok(frames.every((c) => c.mode === 'drag' && c.drag === drag));
+    const there = last(frames);
+    assert.ok(Math.hypot(there.x - to.x, there.y - to.y) < 110, `${there.x}, ${there.y}`);
+    assert.equal(there.face, 1, '相手の方を向く');
+    // 離すと、置いてから座る
+    const after = run(there, scene({ pointer: to }), DROP_TIME + 0.2);
+    const order = after.map((c) => c.mode).filter((m, i, all) => m !== all[i - 1]);
+    assert.deepEqual(order, ['drop', 'sit']);
+    assert.equal(after[0].drag, drag, '置き終わるまで、何をくわえていたか覚えている');
+    assert.equal(last(after).drag, null);
+    assert.ok(Math.hypot(last(after).x - there.x, last(after).y - there.y) < 12, 'その場に座る');
+  });
+}
+
+test('歩いている途中でも付き合い始め、置いている途中に次のドラッグが来ても付き合う', () => {
+  const s = scene({ pointer: { x: 1200, y: 300 } });
+  const walking = last(run(awake({ x: 300, y: 500 }), s, 0.5));
+  const joined = advance(walking, { ...s, drag: 'carry' }, 1 / 60);
+  assert.equal(joined.mode, 'drag');
+  assert.ok(Math.hypot(joined.vx - walking.vx, joined.vy - walking.vy) < 90, '足は止めない');
+  const dropping = advance(joined, s, 1 / 60);
+  assert.equal(dropping.mode, 'drop');
+  const again = advance(dropping, { ...s, drag: 'tug' }, 1 / 60);
+  assert.deepEqual([again.mode, again.drag], ['drag', 'tug']);
+});
+
+test('寝ている・起きる・戻る・跳ぶ途中の猫と、追いかけない時の猫は、ドラッグに付き合わない', () => {
+  const s = scene({ pointer: grab, drag: 'carry' });
+  for (const mode of ['sleep', 'wake'] as const) assert.equal(advance({ ...asleep(bed), mode }, s, 1 / 60).mode, mode);
+  assert.notEqual(advance(bedtime(awake({ x: 900, y: 300 }), bed), s, 1 / 60).mode, 'drag');
+  // 寝床の猫は、先に跳んで出てから付き合う
+  const order = run(seated(), s, 2).map((c) => c.mode).filter((m, i, all) => m !== all[i - 1]);
+  assert.deepEqual(order, ['hop', 'walk', 'drag']);
+  assert.ok(run(seated(), { ...s, follow: false }, 2).every((c) => c.mode === 'sit'));
+  // 途中で動きを減らす設定に替わったら、放して座る
+  const begun = last(run(near(), s, 0.3));
+  assert.equal(last(run(begun, { ...s, follow: false }, DROP_TIME + 0.1)).mode, 'sit');
+});
+
+test('ドラッグ中はクリックで打たず、寝床へは戻せる。起きているものとして保存する', () => {
+  const cat = advance(near(), scene({ pointer: grab, drag: 'carry' }), 1 / 60);
+  assert.equal(poke(cat, grab, scene({ pointer: grab, drag: 'carry' })), cat);
+  assert.equal(keep(cat), 'awake');
+  const home = bedtime(cat, bed);
+  assert.deepEqual([home.mode, home.drag], ['home', null]);
+});
+
+test('歯車のように、そばでくるくる回す間は、座ったまま付き合う', () => {
+  let cat = near();
+  const start = { x: cat.x, y: cat.y };
+  for (let i = 0; i < 240; i++) {
+    const a = i * 0.1;
+    cat = advance(cat, scene({ drag: 'spin', pointer: { x: grab.x - 50 + Math.cos(a) * 50, y: grab.y + Math.sin(a) * 50 } }), 1 / 60);
+  }
+  assert.equal(cat.mode, 'drag');
+  assert.ok(Math.hypot(cat.x - start.x, cat.y - start.y) < 5);
+});
+
+test('つかんだまま手が止まったら、描画も止めてよい。動けばまた続ける', () => {
+  const s = scene({ pointer: grab, drag: 'carry' });
+  const cat = last(run(near(), s, 1));
+  assert.equal(needsFrame(cat, s), true);
+  const idle = last(run(cat, s, NAP_AFTER));
+  assert.equal(idle.mode, 'drag');
+  assert.equal(needsFrame(idle, s), false);
+  assert.equal(needsFrame(moved(idle), s), true);
 });
 
 test('寝かせると寝床へ歩き、着くと寝る。着いた場所は寝床', () => {
@@ -322,4 +455,30 @@ test('描画を止めてよいのは、寝ている時と昼寝、追いかけ�
   assert.equal(needsFrame(awake({ still: 1, t: 5 }), scene({ pointer: { x: bed.x - OFFSET.x, y: bed.y - OFFSET.y } })), true);
   const napped = last(run(awake(), s, 6));
   assert.equal(needsFrame(napped, s), false);
+});
+
+test('音を切っている間は、猫パンチも毛糸玉も、音の仕組みを作らない', async () => {
+  let made = 0;
+  const stored: Record<string, string> = {};
+  const put = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  put('matchMedia', () => ({ matches: false }));
+  put('localStorage', { getItem: (k: string) => stored[k] ?? null, setItem: (k: string, v: string) => (stored[k] = v) });
+  put('navigator', { userActivation: { hasBeenActive: true } });
+  put('AudioContext', class {
+    constructor() {
+      made++;
+      throw new Error('音の仕組みを作った');
+    }
+  });
+  const { mew, paw, setSound } = await import('../src/scripts/sound.ts');
+  const all = [() => mew('wake'), () => mew('swat'), () => mew('sleep'), () => paw('pick'), () => paw('put')];
+  for (const play of all) play();
+  assert.equal(made, 0);
+  // 入っている時は作ろうとする（この試験が空振りしていないことの確かめ）
+  assert.throws(() => setSound(true), /音の仕組みを作った/);
+  for (const play of all) assert.throws(play, /音の仕組みを作った/);
+  setSound(false);
+  made = 0;
+  for (const play of all) play();
+  assert.equal(made, 0);
 });

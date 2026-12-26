@@ -10,6 +10,8 @@
   --cat-pupil: #16181b;
   --cat-glint: #fff;
   --cat-bell: #d93620;
+  --cat-yarn: #f2719a;
+  --cat-yarn-shade: #b93a68;
   --cat-floor: rgb(10 14 20 / 0.22);
   --cat-z: #16181b;
   --bed-w: 108px;
@@ -29,6 +31,8 @@
   --cat-eye: #ffd36a;
   --cat-pupil: #1a1408;
   --cat-bell: #ff5a40;
+  --cat-yarn: #d9719a;
+  --cat-yarn-shade: #873a62;
   --cat-floor: rgb(0 0 0 / 0.45);
   --cat-z: #d4e1ff;
   --bed-tyre: #2c343f;
@@ -189,6 +193,13 @@
   top: 0;
   width: 76px;
   height: 72px;
+  /* シャッターの手前に立つ間は popover になる。既定の枠と背景を消し、閉じていても見せる */
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
   pointer-events: none;
   translate: calc(var(--x, -400) * 1px - 50%) calc(var(--y, -400) * 1px - 100%);
   transition: transform 0.4s var(--bounce);

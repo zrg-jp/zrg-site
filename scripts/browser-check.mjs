@@ -1900,6 +1900,13 @@ const oscProbe = () => {
     window.__osc++;
     return start.apply(this, a);
   };
+  // 毛糸玉の音は、雑音を鳴らす
+  window.__noise = 0;
+  const play = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (...a) {
+    window.__noise++;
+    return play.apply(this, a);
+  };
 };
 
 async function catPc(t) {
@@ -1958,11 +1965,18 @@ async function catPc(t) {
   const g = await cat.feet(page);
   t.ok('カーソルが動くと、ついて来る', g.x > f.x + 100, `${Math.round(f.x)} → ${Math.round(g.x)}`);
 
-  // クリックの反応
+  // クリックの反応。遠くでは空振りせずに追いかけ、追いついた所では猫パンチ
   await page.mouse.click(300, 200);
-  t.ok('ページをクリックすると、猫パンチをする', (await cat.modes(page)).includes('swat'), (await cat.modes(page)).join());
+  await cat.until(t, 'walk', 2000);
+  await page.mouse.click(300, 200);
+  await cat.until(t, 'sit', 8000);
+  t.ok('遠くをクリックしても猫パンチはせず、追いかける', !(await cat.modes(page)).includes('swat'), (await cat.modes(page)).join());
+  await page.mouse.click(300, 200);
+  await page.waitForFunction(() => window.__modes.includes('swat'), null, { timeout: 2000 });
+  t.ok('追いついた所でクリックすると、猫パンチをする', true);
+  await t.shot('day-swat');
   await page.waitForTimeout(700);
-  t.ok('猫パンチのあと、また追いかけ始める（クリックでカーソルも動く）', ['sit', 'walk'].includes(await cat.mode(page)));
+  t.ok('猫パンチのあとは、また座る', (await cat.mode(page)) === 'sit', await cat.mode(page));
   // 追従中でも、リンクやボタンのクリックは普通に届く
   await page.locator('[data-sound]').click();
   t.ok('追従中でもボタンが押せる（音のスイッチ）', (await page.locator('[data-sound]').getAttribute('aria-pressed')) === 'true');
@@ -2024,11 +2038,13 @@ async function catPc(t) {
   t.ok('キーボード（Enter）でも起こせて、起きた時に鳴く', (await page.evaluate(() => window.__osc)) > n0);
   const n1 = await page.evaluate(() => window.__osc);
   await page.mouse.move(900, 300, { steps: 6 });
-  await page.waitForTimeout(1800);
-  await page.mouse.click(400, 300);
+  await cat.until(t, 'walk', 4000);
+  await cat.until(t, 'sit', 8000);
+  await page.waitForTimeout(500);
+  await page.mouse.click(900, 300);
   const n2 = await page.evaluate(() => window.__osc);
-  await page.mouse.click(420, 310);
-  await page.mouse.click(440, 320);
+  await page.mouse.click(904, 304);
+  await page.mouse.click(908, 308);
   const n3 = await page.evaluate(() => window.__osc);
   t.ok('クリックの時に鳴くが、続けて押しても 1 回だけ', n2 > n1 && n3 === n2, `${n1} → ${n2} → ${n3}`);
   // 寝床で寝かせる
@@ -2061,6 +2077,142 @@ async function catShy(t) {
   await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
   await t.until(() => !('shy' in document.querySelector('[data-cat-bed]').dataset), null, 3000);
   t.ok('重ならなくなると、また出てくる', true);
+}
+
+/** ドラッグに付き合う 4 種。もとの操作がそのまま効くことも、いっしょに確かめる */
+async function catDrag(t) {
+  const { page } = t;
+  await page.addInitScript(oscProbe);
+  await page.addInitScript(() => localStorage.setItem('zrg:cat', 'awake'));
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  const kind = () => page.locator('[data-cat]').evaluate((e) => `${e.dataset.mode} ${e.dataset.drag ?? ''}`.trim());
+  const yarn = () =>
+    page.locator('[data-cat] canvas').evaluate((c) => {
+      const copy = new OffscreenCanvas(c.width, c.height).getContext('2d', { willReadFrequently: true });
+      copy.drawImage(c, 0, 0);
+      const { data } = copy.getImageData(0, 0, c.width, c.height);
+      let n = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && data[i] > 205 && data[i + 1] > 95 && data[i + 1] < 125 && data[i + 2] > 140 && data[i + 2] < 165) n++;
+      return n;
+    });
+  /** そばまで来させてから、つかんで動かす。離す前に during、離した後に、置いて座るまでを確かめる */
+  const drag = async (name, from, to, want, during = async () => {}, before = async () => {}) => {
+    await page.mouse.move(from.x - 30, from.y);
+    await page.mouse.move(from.x, from.y, { steps: 4 });
+    await t.until(() => !['sleep', 'wake', 'hop', 'drop', 'drag'].includes(document.querySelector('[data-cat]').dataset.mode) && !document.querySelector('[data-cat-lip]').hasAttribute('data-over'), null, 8000);
+    await page.waitForTimeout(700);
+    await before();
+    await page.mouse.down();
+    await page.mouse.move(from.x + 3, from.y + 3);
+    await page.waitForTimeout(60);
+    t.ok(`${name}: 少し動いただけでは、まだドラッグにならない`, !(await kind()).startsWith('drag'), await kind());
+    for (const p of line(from, to, 8).slice(1)) {
+      await page.mouse.move(p.x, p.y);
+      await page.waitForTimeout(40);
+    }
+    await t.until((k) => document.querySelector('[data-cat]').dataset.drag === k && document.querySelector('[data-cat]').dataset.mode === 'drag', want, 3000).catch(() => {});
+    t.ok(`${name}: 付き合い方は ${want}`, (await kind()) === `drag ${want}`, await kind());
+    await during();
+    await t.shot(want + '-' + name);
+    await page.mouse.up();
+    await t.until(() => !('drag' in document.querySelector('[data-cat]').dataset), null, 4000);
+    t.ok(`${name}: 離すと、置いて座る`, ['sit', 'walk'].includes(await kind()), await kind());
+  };
+  const center = async (selector) => middle(await page.locator(selector).first().boundingBox());
+
+  await page.mouse.move(700, 300);
+  await page.mouse.move(760, 340, { steps: 5 });
+  await cat.until(t, 'walk', 5000);
+
+  // レースのつまみ
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  const knob = page.locator('[data-knob]').nth(2);
+  const before = await knob.getAttribute('aria-valuenow');
+  const k = middle(await knob.boundingBox());
+  await drag('knob', k, { x: k.x, y: k.y + 60 }, 'tug');
+  t.ok('knob: レールはそのまま曲がる', (await knob.getAttribute('aria-valuenow')) !== before);
+
+  // 本文の文字の選択。毛糸玉をくわえ、離すとしまう
+  await t.show('.about p', 200);
+  const text = await page.locator('.about p').first().boundingBox();
+  // どの部品でもない所の操作は、最後まで止められずに届くはず
+  await page.evaluate(() => {
+    window.__heard = {};
+    for (const name of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'selectstart']) {
+      window.__heard[name] = { came: 0, stopped: 0 };
+      addEventListener(name, (e) => {
+        window.__heard[name].came++;
+        if (e.defaultPrevented) window.__heard[name].stopped++;
+      });
+    }
+  });
+  await drag('text', { x: text.x + 6, y: text.y + 12 }, { x: text.x + 330, y: text.y + 14 }, 'carry', async () => {
+    t.ok('text: 毛糸玉をくわえている', (await yarn()) > 40, `${await yarn()} 画素`);
+  });
+  t.ok('text: 文字はそのまま選べる', (await page.evaluate(() => getSelection().toString().length)) > 3);
+  const heard = await page.evaluate(() => window.__heard);
+  t.ok('text: 猫は、ドラッグの操作を何も止めていない', Object.values(heard).every((h) => h.came > 0 && h.stopped === 0), JSON.stringify(heard));
+  await page.waitForTimeout(1300);
+  t.ok('text: 離した毛糸玉は、しばらくすると消える', (await yarn()) < 5, `${await yarn()} 画素`);
+  await page.evaluate(() => getSelection().removeAllRanges());
+
+  // 境目のつまみ
+  await t.show('#work-dsh-mobile-ui .edge', 200);
+  const peg = middle(await page.locator('#work-dsh-mobile-ui [data-peg]').nth(1).evaluate((e) => e.getBoundingClientRect().toJSON()));
+  // 乗せた時の見た目の印が付いていなくても、つまみをつかめていれば綱引きになる
+  const unmark = () => page.locator('#work-dsh-mobile-ui .edge').first().evaluate((e) => e.classList.remove('is-held'));
+  await drag('edge', peg, { x: peg.x, y: peg.y + 40 }, 'tug', undefined, unmark);
+  // つまみのない余白では、毛糸玉
+  const gap = await page.locator('#work-dsh-mobile-ui .edge').first().boundingBox();
+  await drag('edgeGap', { x: gap.x + gap.width / 2, y: gap.y + gap.height - 6 }, { x: gap.x + gap.width / 2 + 80, y: gap.y + gap.height - 6 }, 'carry');
+
+  await t.show('[data-gears]', 60);
+  const angle = () => page.locator('[data-gear="0"]').getAttribute('transform');
+  const gear = await center('[data-gear="0"]');
+  const turned = await angle();
+  await drag('gear', { x: gear.x + 70, y: gear.y }, { x: gear.x, y: gear.y + 70 }, 'spin');
+  t.ok('gear: 歯車はそのまま回る', (await angle()) !== turned);
+
+  await t.show('.ruler canvas', 60);
+  await drag('ruler', await center('.ruler canvas'), { x: 760, y: 420 }, 'peek');
+
+  await t.show('.glyphs__sheet', 60);
+  const share = () => page.locator('[data-glyphs]').evaluate((e) => parseFloat(e.style.getPropertyValue('--at')));
+  const wipe = await center('.glyphs__knob');
+  const at = await share();
+  await drag('glyphs', wipe, { x: wipe.x + 70, y: wipe.y }, 'peek');
+  t.ok('glyphs: 境目はそのまま動く', Math.abs((await share()) - at) > 3, `${at} → ${await share()}`);
+
+  // シャッター。引く間も、閉まってからも、猫は手前にいる
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(600);
+  const front = () => page.locator('[data-cat]').evaluate((e) => e.matches(':popover-open'));
+  t.ok('シャッターが開いている間は、猫は最前面に出ない', !(await front()));
+  const pull = await center('[data-pull]');
+  await drag('pull', pull, { x: pull.x, y: pull.y + 500 }, 'tug', async () => t.ok('pull: 下りてくるシャッターの手前にいる', await front()));
+  await t.until(() => document.querySelector('.shutter').matches(':modal') && document.querySelector('.shutter__door').getBoundingClientRect().y === 0);
+  await page.waitForTimeout(200);
+  t.ok('閉まったシャッターの手前にいて、押す物は遮らない', (await front()) && (await page.evaluate(() => document.elementFromPoint(700, 300)?.closest('.shutter') !== null)));
+  await drag('spray', { x: 500, y: 300 }, { x: 760, y: 340 }, 'peek');
+  await page.locator('[data-shutter-open]').click();
+  await t.until(() => !document.querySelector('.shutter').open);
+  await page.waitForTimeout(100);
+  t.ok('シャッターが上がると、最前面から戻る', !(await front()));
+
+  // 夜の色。どの部品にも当てはまらない所は毛糸玉
+  await t.shot('night');
+  const sounds = () => page.evaluate(() => ({ osc: window.__osc, noise: window.__noise }));
+  const off = await sounds();
+  t.ok('音を切ったままなら、どのドラッグでも発振器も雑音も 0', off.osc === 0 && off.noise === 0, JSON.stringify(off));
+  await page.locator('[data-sound]').click();
+  await t.show('.about p', 200);
+  await page.waitForTimeout(500);
+  const p = await page.locator('.about p').first().boundingBox();
+  const quiet = await sounds();
+  await drag('withSound', { x: p.x + 6, y: p.y + 12 }, { x: p.x + 330, y: p.y + 14 }, 'carry');
+  const on = await sounds();
+  t.ok('音を入れると、くわえる時と置く時に小さく鳴り、鳴き声は出さない', on.noise - quiet.noise === 3 && on.osc === quiet.osc, `${JSON.stringify(quiet)} → ${JSON.stringify(on)}`);
 }
 
 async function catTouch(t) {
@@ -2171,6 +2323,7 @@ for (const [name, size] of Object.entries(sizes)) {
 }
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
 jobs.push(['pc1440-cat', { ...sizes.pc1440, webgl: false }, catPc]);
+jobs.push(['pc1440-catDrag', { ...sizes.pc1440, webgl: false }, catDrag]);
 jobs.push(['sp390-cat', { ...sizes.sp390, webgl: false }, catTouch]);
 jobs.push(['calm1440-cat', { ...sizes.pc1440, webgl: false, calm: true }, catCalm]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);

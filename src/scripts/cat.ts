@@ -5,9 +5,11 @@ import {
   asleep,
   bedtime,
   canFollow,
+  dragOf,
   goingHome,
   hasMoved,
   isAwake,
+  isDrag,
   keep,
   moved,
   needsFrame,
@@ -15,6 +17,7 @@ import {
   restore,
   toggle,
   type Cat,
+  type Drag,
   type Point,
   type Scene,
 } from '../lib/cat.ts';
@@ -22,7 +25,7 @@ import { UNIT, createRig, move, twitch, type Cue } from '../lib/cat-rig.ts';
 import { FRAME, drawCat, type Coat } from './cat-draw.ts';
 import { cssVar, isCalm, isFine, need, recall, store } from './env.ts';
 import { watchOverlap } from './shy.ts';
-import { mew } from './sound.ts';
+import { mew, paw } from './sound.ts';
 import { run } from './ticker.ts';
 
 /** 寝床の絵の中の、猫の足もと。幅と高さに対する割合 */
@@ -48,6 +51,9 @@ export function setupCat() {
   let peek = false;
   /** 寝床が押す所に重なっている。戻って来る間は、入る所を見せる */
   let covering = false;
+  /** 押したままのポインターと、それがドラッグになった時の付き合い方 */
+  let press: { id: number; at: Point; target: Element } | null = null;
+  let drag: Drag | null = null;
   let unit = UNIT;
   let coat = readCoat();
   let bed = bedPoint();
@@ -55,15 +61,38 @@ export function setupCat() {
     bed,
     pointer,
     follow: follow(),
+    drag,
     width: document.documentElement.clientWidth,
     height: innerHeight,
   });
-  const cue = (): Cue => ({ pointer: pointer ?? touched, peek, follow: follow(), calm: isCalm(), unit, random: Math.random });
+  const shutter = need<HTMLDialogElement>(document, '[data-shutter]');
+  const cue = (): Cue => ({
+    pointer: pointer ?? touched,
+    peek,
+    follow: follow(),
+    calm: isCalm(),
+    unit,
+    // シャッターへの落書きは、スプレーの音がする
+    noisy: drag === 'peek' && shutter.open,
+    random: Math.random,
+  });
 
   let cat: Cat = restore(recall('cat'), bed);
   const rig = createRig(cat);
   let shown = '';
   let placed = '';
+
+  /** 閉まったシャッターは、ページのいちばん手前に出る。外にいる猫は、さらにその手前に立たせる */
+  let raised = false;
+  const raise = (again = false) => {
+    const out = isAwake(cat) && !goingHome(cat) && (!cat.inBed || cat.mode === 'hop');
+    const want = shutter.open && out;
+    if (want === raised && !again) return;
+    if (raised) el.hidePopover();
+    if (want) el.showPopover();
+    raised = want;
+  };
+  new MutationObserver(() => raise(true)).observe(shutter, { attributeFilter: ['open'] });
 
   const fit = () => {
     unit = UNIT * (small.matches ? 0.7 : 1);
@@ -84,6 +113,11 @@ export function setupCat() {
       el.style.setProperty('--y', cat.y.toFixed(1));
     }
     if (el.dataset.mode !== cat.mode) el.dataset.mode = cat.mode;
+    if ((el.dataset.drag ?? null) !== cat.drag) {
+      if (cat.drag) el.dataset.drag = cat.drag;
+      else delete el.dataset.drag;
+    }
+    raise();
     if (el.dataset.face !== String(cat.face)) el.dataset.face = String(cat.face);
     // 跳んで縁を越えるまでは、縁の後ろにいる
     lip.toggleAttribute('data-over', cat.inBed && (cat.mode !== 'hop' || cat.t < 0.24));
@@ -114,6 +148,7 @@ export function setupCat() {
     const busy = move(rig, cat, cue(), dt);
     paint();
     if (before === 'hop' && cat.mode === 'sleep') mew('sleep');
+    if (before !== cat.mode && cat.drag === 'carry') paw(cat.mode === 'drag' ? 'pick' : 'put');
     if (needsFrame(cat, now) || busy) return true;
     rest();
     return false;
@@ -184,6 +219,17 @@ export function setupCat() {
     (e) => {
       if (e.pointerType === 'touch') return;
       const at = { x: e.clientX, y: e.clientY };
+      if (press?.id === e.pointerId) {
+        // ボタンを離したことを知らされないまま、戻ってきた
+        if (!(e.buttons & 1)) letGo();
+        else if (!drag && isAwake(cat) && follow() && isDrag(press.at, at)) {
+          const { target } = press;
+          drag = dragOf((parts, grabbed) => {
+            const part = target.closest(parts);
+            return part !== null && (!grabbed || part.hasPointerCapture(e.pointerId));
+          });
+        }
+      }
       if (!hasMoved(pointer, at)) return;
       pointer = at;
       if (!isAwake(cat)) return;
@@ -198,12 +244,26 @@ export function setupCat() {
     if (isAwake(cat)) start();
   });
 
-  // ページのどこをクリックしても、猫パンチ。寝床のボタンは除く
+  // 近くをクリックすると猫パンチ、押したまま動かすとドラッグに付き合う。寝床のボタンは除く。
+  // 部品が先に止めても届くよう capture で聞く。見るだけで、元の操作は何も止めない
   let forget = 0;
-  addEventListener('pointerdown', (e) => {
-    if (!isAwake(cat) || (e.target as Element).closest('[data-cat-bed]')) return;
-    const at = { x: e.clientX, y: e.clientY };
-    if (!isFine()) {
+  const quiet = { capture: true, passive: true };
+  const letGo = () => {
+    press = null;
+    if (!drag) return;
+    drag = null;
+    start();
+  };
+  addEventListener(
+    'pointerdown',
+    (e) => {
+      const target = e.target as Element;
+      if (!isAwake(cat) || !e.isPrimary || e.button !== 0 || target.closest('[data-cat-bed]')) return;
+      const at = { x: e.clientX, y: e.clientY };
+      if (isFine()) {
+        press = { id: e.pointerId, at, target };
+        return;
+      }
       // 指の端末では、触れた所を見つめるだけ
       touched = at;
       clearTimeout(forget);
@@ -211,14 +271,26 @@ export function setupCat() {
         touched = null;
         start();
       }, 2500);
-      return start();
-    }
-    const next = poke(cat, at, follow());
-    if (next === cat) return;
-    cat = next;
-    mew('swat');
-    react();
-  });
+      start();
+    },
+    quiet,
+  );
+  addEventListener(
+    'pointerup',
+    (e) => {
+      if (press?.id !== e.pointerId) return;
+      const click = !drag && !isDrag(press.at, { x: e.clientX, y: e.clientY });
+      letGo();
+      if (!click) return;
+      const { swats } = cat;
+      cat = poke(cat, { x: e.clientX, y: e.clientY }, scene());
+      if (cat.swats !== swats) mew('swat');
+      if (isAwake(cat)) react();
+    },
+    quiet,
+  );
+  addEventListener('pointercancel', (e) => press?.id === e.pointerId && letGo(), quiet);
+  addEventListener('blur', letGo);
 
   // Escape で寝床へ戻す。入力欄やダイアログの Escape は、そちらを優先する
   addEventListener('keydown', (e) => {
@@ -276,6 +348,8 @@ function readCoat(): Coat {
     glint: c('glint'),
     collar: cssVar('--rail'),
     bell: c('bell'),
+    yarn: c('yarn'),
+    yarnShade: c('yarn-shade'),
     floor: c('floor'),
   };
 }

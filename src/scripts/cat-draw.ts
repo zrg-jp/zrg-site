@@ -8,12 +8,20 @@ import {
   earFlick,
   eyeOpen,
   foot,
+  headOf,
+  mouthOf,
+  paddle,
   place,
   project,
   punch,
+  reach,
+  sideOf,
+  sway,
+  type Head,
   type Rig,
   type Vec,
 } from '../lib/cat-rig.ts';
+import { BALL, type Yarn } from '../lib/cat-yarn.ts';
 import { blend, outline, oval, type Shape } from '../lib/blob.ts';
 
 export interface Coat {
@@ -28,6 +36,8 @@ export interface Coat {
   glint: string;
   collar: string;
   bell: string;
+  yarn: string;
+  yarnShade: string;
   floor: string;
 }
 
@@ -96,9 +106,9 @@ export function drawCat(g: CanvasRenderingContext2D, rig: Rig, cat: Cat, coat: C
   const wave = bounce(rig);
   const air = height(cat) / unit;
   const at: At = (f, u, s) => place(rig, f, u, s);
-  const rump = at(pose.rumpF - wave.reach * 0.6, pose.rumpU + wave.rump, 0);
+  const rump = at(pose.rumpF - wave.reach * 0.6, pose.rumpU + wave.rump, sway(rig));
   const chest = at(pose.chestF + wave.reach, pose.chestU + wave.chest, 0);
-  const head = headFrame(rig, at(pose.headF + wave.reach, pose.headU + wave.head, pose.headS * sideOf(rig)));
+  const head = headOf(rig);
   const tail = tailPoints(rig, at(pose.rumpF - pose.rumpR * 0.72, pose.tailU + wave.rump, 0));
   const legs = legsOf(rig, cat, unit, rump, chest, at);
 
@@ -124,10 +134,87 @@ export function drawCat(g: CanvasRenderingContext2D, rig: Rig, cat: Cat, coat: C
   }
   const neck = sub(head.o, chest);
   drawCollar(g, rig, add(chest, neck, 0.3), neck, pose.chestR * 0.95, coat);
+  const yarn = rig.yarn;
+  // 毛糸玉は、ページに対する位置で持っている。猫の足もとからの位置に直して描く
+  const local = <T extends { x: number; y: number }>(p: T) => ({ x: p.x - cat.x / unit, y: p.y - cat.y / unit });
+  if (yarn) {
+    g.globalAlpha = clamp(yarn.size * 1.5, 0, 1);
+    drawThread(g, yarn.thread.map(local), 2.1, coat);
+    g.globalAlpha = 1;
+  }
   // 打つ前足は顔より後ろに描き、顔を隠さない
   for (const l of legs) if (l.punch) drawPunch(g, l, l.punch.hit, coat);
   drawHead(g, rig, head, coat);
+  if (yarn) drawYarn(g, yarn, local(yarn), coat);
+  if (rig.rope > 0.03 && rig.seen) drawRope(g, project(mouthOf(rig)), local({ x: rig.seen.x / unit, y: rig.seen.y / unit }), rig, coat);
   g.restore();
+}
+
+/** 毛糸。墨の縁を付けて、どの色の区画でも読めるようにする */
+function drawThread(g: CanvasRenderingContext2D, points: { x: number; y: number }[], width: number, coat: Coat) {
+  const path = new Path2D();
+  path.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length - 1; i++) {
+    const [a, b] = [points[i], points[i + 1]];
+    path.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
+  }
+  const end = points[points.length - 1];
+  path.lineTo(end.x, end.y);
+  g.strokeStyle = coat.ink;
+  g.lineWidth = width + 2.2;
+  g.stroke(path);
+  g.strokeStyle = coat.yarn;
+  g.lineWidth = width;
+  g.stroke(path);
+}
+
+function drawYarn(g: CanvasRenderingContext2D, yarn: Yarn, at: { x: number; y: number }, coat: Coat) {
+  g.save();
+  g.translate(at.x, at.y);
+  g.scale(yarn.size, yarn.size);
+  g.fillStyle = coat.ink;
+  disc(g, 0, 0, BALL + LINE * 0.8);
+  g.fillStyle = coat.yarnShade;
+  disc(g, 0, 0, BALL);
+  g.beginPath();
+  g.arc(0, 0, BALL, 0, 7);
+  g.clip();
+  g.fillStyle = coat.yarn;
+  disc(g, -1.4, -1.6, BALL);
+  // 巻いた糸の筋。転がると一緒に回る
+  g.rotate(yarn.turn);
+  g.strokeStyle = coat.yarnShade;
+  g.lineWidth = 1.15;
+  for (const [x, y, r, from, to] of STRANDS) {
+    g.beginPath();
+    g.arc(x, y, r, from, to);
+    g.stroke();
+  }
+  g.restore();
+}
+/** 斜めに巻いた 3 本と、それを横切る 2 本 */
+const STRANDS = [
+  [-9, 6, 9, -1.4, 0.3],
+  [-9, 6, 12, -1.4, 0.3],
+  [-9, 6, 15, -1.4, 0.3],
+  [9, 9, 9.5, 3.2, 5],
+  [9, 9, 12.5, 3.2, 5],
+] as const;
+
+/** 綱引きの綱。くわえた所からカーソルまで。引くほどぴんと張る */
+function drawRope(g: CanvasRenderingContext2D, mouth: { x: number; y: number }, hand: { x: number; y: number }, rig: Rig, coat: Coat) {
+  const end = { x: mix(mouth.x, hand.x, rig.rope), y: mix(mouth.y, hand.y, rig.rope) };
+  const sag = 11 * (1 - rig.stir * 0.85) * rig.rope;
+  const points = Array.from({ length: 7 }, (_, i) => {
+    const k = i / 6;
+    return { x: mix(mouth.x, end.x, k), y: mix(mouth.y, end.y, k) + 4 * k * (1 - k) * sag };
+  });
+  drawThread(g, points, 2.6, coat);
+  // くわえた所の結び目
+  g.fillStyle = coat.ink;
+  disc(g, mouth.x, mouth.y, 4.4);
+  g.fillStyle = coat.yarn;
+  disc(g, mouth.x, mouth.y, 3);
 }
 
 /** 影は床に残る。跳ぶと小さくなる */
@@ -158,7 +245,8 @@ interface Leg {
 function legsOf(rig: Rig, cat: Cat, unit: number, rump: Vec, chest: Vec, at: At): Leg[] {
   const pose = rig.pose;
   const wave = bounce(rig);
-  const hit = punch(cat);
+  const hit = punch(cat) ?? paddle(rig);
+  const target = cat.mode === 'swat' ? cat.aim : rig.seen;
   return [true, false].flatMap((hind) =>
     [true, false].map((right): Leg => {
       const paw = foot(rig, hind, right);
@@ -179,27 +267,11 @@ function legsOf(rig: Rig, cat: Cat, unit: number, rump: Vec, chest: Vec, at: At)
         folded: hind && pose.haunch > 0.55,
         punch: null,
       };
-      if (!cat.aim || hind || hit?.right !== right) return leg;
-      return { ...leg, ...reach(leg, hit, (cat.aim.x - cat.x) / unit, (cat.aim.y - cat.y) / unit), near: true, punch: hit };
+      if (!target || hind || hit?.right !== right) return leg;
+      const aim = { x: (target.x - cat.x) / unit, y: (target.y - cat.y) / unit };
+      return { ...leg, ...reach(leg, hit, aim, cat.face), near: true, punch: hit };
     }),
   );
-}
-
-/** 前足を、押された所（猫の足もとからの x、y）へ伸ばす。届かない時は、その向きへ */
-function reach({ root, bend, end, toe }: Leg, hit: { reach: number; lift: number }, x: number, y: number) {
-  const from = project(root);
-  const far = Math.hypot(x - from.x, y - from.y) || 1;
-  const arm = Math.min(far, 37) / far;
-  const [dx, dy] = [(x - from.x) * arm, (y - from.y) * arm];
-  // 溜めでは、あごの横まで振りかぶる
-  const raised = { x: root.x + dx * 0.5, y: root.y + 3, z: root.z + 9 };
-  const out = { x: root.x + dx, y: root.y - dy, z: root.z + 8 };
-  const wrist = between(end, between(raised, out, hit.reach), hit.lift);
-  const middle = between(root, wrist, 0.5);
-  const elbow = between(bend, { ...middle, y: middle.y - 5 * (1 - Math.max(hit.reach, 0)) }, hit.lift);
-  const n = Math.hypot(wrist.x - elbow.x, wrist.y - elbow.y) || 1;
-  const tip = { x: wrist.x + ((wrist.x - elbow.x) / n) * 1.6, y: wrist.y + ((wrist.y - elbow.y) / n) * 1.6, z: wrist.z };
-  return { bend: elbow, end: wrist, toe: between(toe, tip, hit.lift) };
 }
 
 const legShapes = (l: Leg): Shape[] =>
@@ -269,9 +341,6 @@ function legLines(g: CanvasRenderingContext2D, legs: Leg[], body: (x: number, y:
     for (const loop of outline(legShapes(l), 3, 2)) g.stroke(open(loop, seen));
   }
 }
-
-/** 手前になる側。1 なら猫の右手側 */
-const sideOf = (rig: Rig) => (Math.cos(rig.yaw) >= 0 ? 1 : -1);
 
 function ink(g: CanvasRenderingContext2D, path: Path2D, coat: Coat) {
   g.strokeStyle = coat.ink;
@@ -421,30 +490,7 @@ function disc(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
 }
 
 // --- 頭 ---
-interface Head {
-  /** 中心と、鼻先、上、右手側の向き（長さ 1） */
-  o: Vec;
-  f: Vec;
-  u: Vec;
-  s: Vec;
-}
 const SKULL = { f: 13.2, u: 13, s: 16.2 };
-
-function headFrame(rig: Rig, o: Vec): Head {
-  const t = rig.tilt + rig.pose.nod;
-  const [cy, sy, ct, st] = [Math.cos(rig.look), Math.sin(rig.look), Math.cos(t), Math.sin(t)];
-  const f = { x: cy * ct, y: st, z: sy * ct };
-  const u0 = { x: -cy * st, y: ct, z: -sy * st };
-  const s0 = { x: -sy, y: 0, z: cy };
-  const roll = rig.pose.roll * sideOf(rig);
-  const [c, s] = [Math.cos(roll), Math.sin(roll)];
-  return {
-    o,
-    f,
-    u: { x: u0.x * c + s0.x * s, y: u0.y * c + s0.y * s, z: u0.z * c + s0.z * s },
-    s: { x: s0.x * c - u0.x * s, y: s0.y * c - u0.y * s, z: s0.z * c - u0.z * s },
-  };
-}
 
 function drawHead(g: CanvasRenderingContext2D, rig: Rig, h: Head, coat: Coat) {
   const on = (f: number, u: number, s: number) => add(add(add(h.o, h.f, f), h.u, u), h.s, s);
@@ -565,8 +611,9 @@ function drawFace(g: CanvasRenderingContext2D, rig: Rig, h: Head, coat: Coat, on
         return;
       }
       // 半目は、下まぶたを残して丸いままつぶす。まぶたを水平に切ると、怒った顔に見える
-      const ew = 3.3 + (1 - open) * 0.4;
-      const eh = 4.4 * (0.22 + 0.78 * open);
+      const wide = clamp(rig.pose.wide, 0, 1);
+      const ew = 3.3 + (1 - open) * 0.4 + wide * 0.75;
+      const eh = (4.4 + wide * 0.55) * (0.22 + 0.78 * open);
       g.translate(0, (4.4 - eh) * 0.35);
       const oval = (w: number, h: number) => {
         g.beginPath();
@@ -582,7 +629,7 @@ function drawFace(g: CanvasRenderingContext2D, rig: Rig, h: Head, coat: Coat, on
         oval(ew - 1.9, eh - 1.5);
       }
       g.fillStyle = coat.glint;
-      disc(g, -1, -eh * 0.36, 1.3 * Math.min(1, open + 0.2));
+      disc(g, -1, -eh * 0.36, (1.3 + wide * 0.35) * Math.min(1, open + 0.2));
     });
   }
   // 鼻と口

@@ -2,12 +2,32 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blend, outline, type Shape } from '../src/lib/blob.ts';
-import { UNIT, createRig, eyeOpen, foot, gaitOf, move, place, project, punch, twitch, type Cue, type Rig } from '../src/lib/cat-rig.ts';
-import { SWAT_TIME, advance, asleep, bedtime, moved, poke, wake, type Cat, type Point, type Scene } from '../src/lib/cat.ts';
+import {
+  ARM,
+  UNIT,
+  createRig,
+  eyeOpen,
+  foot,
+  gaitOf,
+  headOf,
+  jab,
+  mouthOf,
+  move,
+  paddle,
+  place,
+  project,
+  punch,
+  reach,
+  twitch,
+  type Cue,
+  type Rig,
+} from '../src/lib/cat-rig.ts';
+import { BALL, KNOTS, KNOT_GAP } from '../src/lib/cat-yarn.ts';
+import { SWAT_TIME, advance, asleep, bedtime, moved, poke, wake, type Cat, type Drag, type Point, type Scene } from '../src/lib/cat.ts';
 
 const bed: Point = { x: 70, y: 780 };
-const scene = (pointer: Point | null): Scene => ({ bed, pointer, follow: true, width: 1440, height: 900 });
-const cue = (over: Partial<Cue> = {}): Cue => ({ pointer: null, peek: false, follow: true, calm: false, unit: UNIT, random: () => 0.5, ...over });
+const scene = (pointer: Point | null): Scene => ({ bed, pointer, follow: true, drag: null, width: 1440, height: 900 });
+const cue = (over: Partial<Cue> = {}): Cue => ({ pointer: null, peek: false, follow: true, calm: false, unit: UNIT, noisy: false, random: () => 0.5, ...over });
 const DT = 1 / 60;
 
 /** 猫と体をいっしょに進める */
@@ -37,7 +57,7 @@ test('寝る → 起きる → 追う → 打つ → 昼寝 → 帰る まで、
   cat = play(cat, rig, null, 1.6, check);
   cat = play(cat, rig, { x: 1100, y: 300 }, 4, check);
   cat = play(moved(cat), rig, { x: 300, y: 500 }, 3, check);
-  cat = play(poke(cat, { x: 300, y: 500 }, true), rig, { x: 300, y: 500 }, 6, check);
+  cat = play(poke(cat, { x: 300, y: 500 }, scene({ x: 300, y: 500 })), rig, { x: 300, y: 500 }, 6, check);
   assert.equal(cat.mode, 'nap');
   cat = play(bedtime(cat, bed), rig, null, 4, check);
   assert.equal(cat.mode, 'sleep');
@@ -123,14 +143,162 @@ test('動きを減らす設定では、途中を見せずに次の姿勢にな�
 
 test('猫パンチは、溜めてから 0.2 秒以内に当たり、もとの所へ戻る。続けると前足が替わる', () => {
   const sit: Cat = { ...asleep(bed), mode: 'sit', inBed: false };
-  const first = poke(sit, { x: 300, y: 700 }, true);
+  const at0 = { x: 120, y: 740 };
+  const first = poke(sit, at0, scene(at0));
   const at = (t: number) => punch({ ...first, t })!;
   assert.ok(at(0.07).reach < 0, '溜め');
   const hit = Array.from({ length: 48 }, (_, i) => i / 100).find((t) => at(t).hit > 0)!;
   assert.ok(hit < 0.2, `${hit} 秒`);
   assert.ok(at(hit + 0.02).reach > 0.95);
   assert.ok(Math.abs(at(SWAT_TIME).reach) < 1e-6 && at(SWAT_TIME).lift < 1e-6);
-  assert.notEqual(punch(first)!.right, punch(poke({ ...first, mode: 'sit' }, { x: 300, y: 700 }, true))!.right);
+  assert.notEqual(punch(first)!.right, punch(poke({ ...first, mode: 'sit' }, at0, scene(at0)))!.right);
+});
+
+test('猫パンチの腕は、相手がどこにいても、脚の長さほどで、肩から顔の高さに収まる', () => {
+  // 向きの計算だけ。真上でも遠くでも、前へ出す
+  for (let a = 0; a < 360; a += 15) {
+    for (const far of [5, 40, 300]) {
+      const { x, y } = jab(Math.cos((a * Math.PI) / 180) * far, Math.sin((a * Math.PI) / 180) * far, 1);
+      assert.ok(Math.abs(Math.hypot(x, y) - ARM.long) < 1e-6 && y >= -ARM.up && y <= ARM.down && x > ARM.long * 0.85, `${a}° ${far}`);
+    }
+  }
+  // 骨組みに乗せた時。追いついた猫が、斜め上のカーソルへ打つ
+  const cat0: Cat = { ...asleep(bed), mode: 'sit', inBed: false, x: 656, y: 346 };
+  for (const at of [{ x: 700, y: 300 }, { x: 612, y: 300 }, { x: 660, y: 262 }]) {
+    let cat = poke(cat0, at, scene(at));
+    assert.equal(cat.mode, 'swat');
+    const rig = createRig(cat0);
+    let far = 0;
+    cat = play(cat, rig, at, SWAT_TIME - 0.02, (c, r) => {
+      const hit = punch(c);
+      if (!hit) return;
+      const p = r.pose;
+      const s = hit.right ? 1 : -1;
+      const root = place(r, p.chestF + 1.5, p.chestU - 3, s * 4.6);
+      const end = place(r, p.foreF, 3.6, s * p.foreS);
+      const paw = reach({ root, bend: end, end, toe: end }, hit, { x: (at.x - c.x) / UNIT, y: (at.y - c.y) / UNIT }, c.face);
+      const [from, tip, face] = [root, paw.toe, headOf(r).o].map(project);
+      far = Math.max(far, Math.hypot(tip.x - from.x, tip.y - from.y));
+      assert.ok(tip.y > face.y - 2, `顔より上へは上げない: ${tip.y.toFixed(1)} / ${face.y.toFixed(1)}`);
+    });
+    // 立った時の脚は 17 ほど。踏み込んで伸ばしても、その 1.5 倍まで
+    assert.ok(far > 17 && far < 25.5, `いちばん伸びた長さ ${far.toFixed(1)}`);
+  }
+});
+
+/** 相手を動かしながら、ドラッグに付き合わせる。離したあとも release 秒進める */
+function dragging(drag: Drag, path: (t: number) => Point, seconds: number, release: number, each: (cat: Cat, rig: Rig) => void) {
+  const from = path(0);
+  let cat: Cat = { ...asleep(bed), mode: 'sit', inBed: false, x: from.x - 44, y: from.y + 46 };
+  const rig = createRig(cat);
+  for (let t = 0; t < seconds + release; t += DT) {
+    const pointer = path(Math.min(t, seconds));
+    if (t < seconds) cat = moved(cat);
+    cat = advance(cat, { ...scene(pointer), drag: t < seconds ? drag : null }, DT);
+    move(rig, cat, cue({ pointer }), DT);
+    each(cat, rig);
+  }
+  return { cat, rig };
+}
+
+test('4 種のドラッグとも、始めから座るまで、どのコマでも姿勢が飛ばない', () => {
+  for (const drag of ['carry', 'tug', 'spin', 'peek'] as const) {
+    let before: Rig['pose'] | null = null;
+    let yaw = 0;
+    const { cat } = dragging(drag, (t) => ({ x: 600 + Math.sin(t * 2) * 260, y: 300 + t * 40 }), 3, 1.2, (c, r) => {
+      for (const key of ['headU', 'headF', 'chestU', 'rumpU', 'haunch'] as const) {
+        assert.ok(!before || Math.abs(r.pose[key] - before[key]) < 7, `${drag} ${c.mode} ${key}`);
+      }
+      assert.ok(!before || Math.abs(r.yaw - yaw) < 0.45, `${drag} 向き`);
+      before = { ...r.pose };
+      yaw = r.yaw;
+    });
+    assert.ok(cat.mode === 'sit' || cat.mode === 'walk', `${drag}: ${cat.mode}`);
+  }
+});
+
+test('毛糸玉は口元に付いて運ばれ、糸は短いまま後ろへなびき、離すと床に落ちて消える', () => {
+  let carried = 0;
+  let longest = 0;
+  let trailing = 0;
+  let landed = false;
+  const { rig } = dragging('carry', (t) => ({ x: 300 + t * 260, y: 300 }), 2, 1.6, (cat, r) => {
+    const yarn = r.yarn;
+    if (!yarn) return;
+    const [root, tip] = [yarn.thread[0], yarn.thread[KNOTS - 1]];
+    longest = Math.max(longest, Math.hypot(root.x - tip.x, root.y - tip.y));
+    if (cat.mode === 'drag' && cat.t > 0.6) {
+      const mouth = project(mouthOf(r));
+      assert.ok(Math.hypot(yarn.x - cat.x / UNIT - mouth.x, yarn.y - cat.y / UNIT - mouth.y) < 2, '口から離れない');
+      carried++;
+      if (tip.x < root.x - KNOT_GAP) trailing++;
+    }
+    if (cat.mode === 'sit' && Math.abs(yarn.y + BALL - 5 - cat.y / UNIT) < 0.5) landed = true;
+  });
+  assert.ok(carried > 60);
+  assert.ok(trailing > carried * 0.9, `後ろへなびく: ${trailing} / ${carried}`);
+  assert.ok(longest <= KNOT_GAP * (KNOTS - 1) + 0.01 && longest > KNOT_GAP * 4, `糸の長さ ${longest.toFixed(1)}`);
+  assert.ok(landed, '床に落ちる');
+  assert.equal(rig.yarn, null, '残らない');
+});
+
+test('経過時間が 0 のコマ（描画を再開した直後）があっても、毛糸玉と糸は壊れない', () => {
+  const { cat, rig } = dragging('carry', (t) => ({ x: 300 + t * 200, y: 300 }), 1, 0, () => {});
+  move(rig, cat, cue({ pointer: { x: 500, y: 300 } }), 0);
+  move(rig, cat, cue({ pointer: { x: 500, y: 300 } }), DT);
+  for (const k of [rig.yarn!, ...rig.yarn!.thread]) assert.ok([k.x, k.y, k.vx, k.vy].every(Number.isFinite), JSON.stringify(k));
+});
+
+test('毛糸玉を出すのは carry だけ。綱は tug、前足のちょいちょいは spin、お尻ふりは peek だけ', () => {
+  for (const drag of ['carry', 'tug', 'spin', 'peek'] as const) {
+    const seen = { yarn: 0, rope: 0, paws: new Set<boolean>(), wiggle: 0, wide: 0, low: 99 };
+    dragging(drag, (t) => ({ x: 600 + Math.sin(t * 5) * 6, y: 300 + Math.cos(t * 5) * 6 }), 2.5, 0, (_, r) => {
+      if (r.yarn) seen.yarn++;
+      seen.rope = Math.max(seen.rope, r.rope);
+      const paw = paddle(r);
+      if (paw && paw.lift > 0.5) seen.paws.add(paw.right);
+      seen.wiggle = Math.max(seen.wiggle, r.wiggle);
+      seen.wide = Math.max(seen.wide, r.pose.wide);
+      seen.low = Math.min(seen.low, r.pose.headU);
+    });
+    assert.equal(seen.yarn > 0, drag === 'carry', `${drag} 毛糸玉`);
+    assert.equal(seen.rope > 0.9, drag === 'tug', `${drag} 綱`);
+    assert.equal(seen.paws.size, drag === 'spin' ? 2 : 0, `${drag} 前足は左右交互`);
+    assert.equal(seen.wiggle > 0.5, drag === 'peek', `${drag} お尻`);
+    if (drag === 'spin') assert.ok(seen.wide > 0.9, '目を丸くする');
+    if (drag === 'peek') assert.ok(seen.low < 25, '身を低くする');
+  }
+});
+
+test('スプレーの音がする間は、耳をよく動かす', () => {
+  const flicks = (noisy: boolean) => {
+    const cat: Cat = { ...asleep(bed), mode: 'drag', drag: 'peek', inBed: false };
+    const rig = createRig(cat);
+    let count = 0;
+    let was = 0;
+    for (let t = 0; t < 6; t += DT) {
+      move(rig, cat, cue({ noisy }), DT);
+      if (rig.flick > was) count++;
+      was = rig.flick;
+    }
+    return count;
+  };
+  assert.ok(flicks(true) >= flicks(false) * 3, `${flicks(true)} / ${flicks(false)}`);
+});
+
+test('手が止まると、ドラッグの仕草も休み、描かなくてよくなる', () => {
+  for (const drag of ['carry', 'tug', 'spin', 'peek'] as const) {
+    const cat0: Cat = { ...asleep(bed), mode: 'sit', inBed: false, x: 556, y: 346 };
+    const rig = createRig(cat0);
+    const s = { ...scene({ x: 600, y: 300 }), drag };
+    let cat = cat0;
+    let busy = 0;
+    for (let t = 0; t < 10; t += DT) {
+      cat = advance(cat, s, DT);
+      if (move(rig, cat, cue({ pointer: s.pointer }), DT) && t > 7) busy++;
+    }
+    assert.ok(busy < 90, `${drag}: 7 秒より後に描く必要があったコマ ${busy} / 180`);
+  }
 });
 
 test('輪郭は、離れた形なら 2 本、近い形なら溶けて 1 本の閉じた線になる', () => {
