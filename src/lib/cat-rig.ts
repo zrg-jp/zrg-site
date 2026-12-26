@@ -10,6 +10,7 @@ import {
   SWAT_TIME,
   UNIT,
   WAKE_TIME,
+  WARP_TIME,
   type Cat,
   type Part,
   type Point,
@@ -221,6 +222,9 @@ function wanted(cat: Cat, rig?: Rig): { pose: Pose; rate: number } {
       if (cat.t < HOP_CROUCH + (HOP_TIME - HOP_CROUCH) * 0.42) return { pose: LEAP, rate: 28 };
       return { pose: DROP, rate: 19 };
     }
+    case 'warp':
+      // 縮んで消える時は身を沈め、現れる時は立った姿で
+      return cat.t < WARP_TIME / 2 ? { pose: CROUCH, rate: 30 } : { pose: STAND, rate: 30 };
     case 'home':
     case 'walk': {
       const v = Math.hypot(cat.vx, cat.vy);

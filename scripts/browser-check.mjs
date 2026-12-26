@@ -2373,6 +2373,212 @@ async function catTouch(t) {
   await catShy(t);
 }
 
+/** 指の端末の猫。触れた要素へ歩いて行って、あとから猫パンチ。部品のドラッグには付き合い、遠ければワープする */
+async function catRoam(t) {
+  const { page } = t;
+  await page.addInitScript(() => localStorage.setItem('zrg:cat', 'awake'));
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  await page.waitForTimeout(600);
+  const bed0 = await page.locator('[data-cat-bed]').boundingBox();
+  const f0 = await cat.feet(page);
+  t.ok('起きたままの猫は、寝床に座っている', (await cat.mode(page)) === 'sit' && Math.abs(f0.x - (bed0.x + bed0.width / 2)) < 2, JSON.stringify({ mode: await cat.mode(page), f0, bed0 }));
+  const viewH = () => page.evaluate(() => innerHeight);
+  const settle = async (timeout = 9000) => {
+    await t.until(() => ['sit', 'nap'].includes(document.querySelector('[data-cat]').dataset.mode), null, timeout);
+  };
+  /** 触れた位置にある要素と、画面上の位置 */
+  const probe = (x, y) =>
+    page.evaluate(([x, y]) => {
+      const el = document.elementFromPoint(x, y);
+      const r = el.getBoundingClientRect();
+      window.__probe = { el, dx: x - r.left, dy: y - r.top };
+      return el.tagName;
+    }, [x, y]);
+  const where = () => page.evaluate(() => { const r = window.__probe.el.getBoundingClientRect(); return { x: r.left + window.__probe.dx, y: r.top + window.__probe.dy }; });
+  const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+  // 1. 触れた所へ、寝床から跳んで出て、歩いて行き、着いたら猫パンチ
+  await cat.trace(page);
+  const spot = { x: 300, y: 380 };
+  await probe(spot.x, spot.y);
+  await page.touchscreen.tap(spot.x, spot.y);
+  await cat.until(t, 'swat', 8000);
+  const during = await cat.feet(page);
+  await settle();
+  const modes = await cat.modes(page);
+  t.ok('触れると、跳んで出て、歩いて、猫パンチをして、座る', modes.join().startsWith('sit,hop,walk,swat,sit'), modes.join());
+  t.ok('猫パンチは 1 回だけ', modes.filter((m) => m === 'swat').length === 1, modes.join());
+  t.ok('触れた所のそばで打つ', apart(during, spot) < 100, `${apart(during, spot).toFixed(0)}px`);
+  await t.shot('roam-swat');
+
+  // 2. 歩いている間にスクロールされても、要素の今の位置へ向かう（DOM 基準）
+  await page.waitForTimeout(400);
+  const there = { x: 120, y: 650 };
+  await probe(there.x, there.y);
+  await cat.trace(page);
+  await page.touchscreen.tap(there.x, there.y);
+  await cat.until(t, 'walk', 4000);
+  await page.evaluate(() => scrollBy({ top: 180, behavior: 'instant' }));
+  await cat.until(t, 'swat', 8000);
+  const hit = await cat.feet(page);
+  const moved = await where();
+  t.ok('歩いている間にページが動いても、要素の今の位置のそばで打つ', apart(hit, moved) < 110 && apart(hit, there) > 110, JSON.stringify({ hit, moved, there }));
+  await settle();
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(300);
+
+  // 3. 行き先が画面の外へ出たら、空振りせず、その場に座る
+  await probe(there.x, there.y);
+  await cat.trace(page);
+  await page.touchscreen.tap(there.x, there.y);
+  await cat.until(t, 'walk', 4000);
+  await page.evaluate(() => scrollBy({ top: 2500, behavior: 'instant' }));
+  await page.waitForTimeout(1800);
+  const cancelled = await cat.modes(page);
+  t.ok('要素が画面の外へ出たら、猫パンチをせずに座る', !cancelled.includes('swat') && ['sit', 'nap'].includes(await cat.mode(page)), cancelled.join());
+  const f3 = await cat.feet(page);
+  t.ok('猫は画面の中にいて、いなくならない', f3.x > 0 && f3.x < 390 && f3.y > 0 && f3.y < (await viewH()) + 40, JSON.stringify(f3));
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+
+  t.ok('猫は押せず、元の操作を邪魔しない', (await page.evaluate(() => getComputedStyle(document.querySelector('[data-cat]')).pointerEvents)) === 'none');
+
+  // 4. 遠くのつまみを指でつかむと、ワープして、すぐ引っ張る。値も、もとどおり変わる
+  await page.locator('[data-cat-bed]').tap();
+  await cat.until(t, 'sleep', 8000);
+  await page.locator('[data-cat-bed]').tap();
+  await cat.until(t, 'sit', 4000);
+  const knob = page.locator('[data-knob]').nth(1);
+  await knob.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  const value = await knob.getAttribute('aria-valuenow');
+  const box = middle(await knob.boundingBox());
+  const pen = await t.pen();
+  await cat.trace(page);
+  await pen.down(box);
+  for (const p of line(box, { x: box.x, y: box.y - 70 }, 8).slice(1)) {
+    await pen.move(p);
+    await page.waitForTimeout(40);
+  }
+  await t.until(() => document.querySelector('[data-cat]').dataset.drag === 'pull', null, 4000);
+  const pulling = await cat.modes(page);
+  t.ok('遠くのつまみには、歩かずにワープして付き合う', pulling.join().startsWith('sit,warp,drag') && !pulling.includes('hop') && !pulling.includes('walk'), pulling.join());
+  const near = await cat.feet(page);
+  t.ok('ワープした猫は、つまみのそばにいる', apart(near, box) < 200, `${apart(near, box).toFixed(0)}px`);
+  await t.shot('roam-pull');
+  await pen.up();
+  await t.until(() => !('drag' in document.querySelector('[data-cat]').dataset), null, 4000);
+  t.ok('つまみの値が、指で動かした通りに変わる', (await knob.getAttribute('aria-valuenow')) !== value);
+  await settle();
+  t.ok('指を離すと、その場に座る', ['sit', 'nap'].includes(await cat.mode(page)));
+
+  // 5. 歯車も、指で回すと付き合う。空白のドラッグは、スクロールなので毛糸玉を運ばない
+  await t.show('#gears', 0);
+  await page.waitForTimeout(500);
+  const gear = middle(await page.locator('[data-gear="0"] .gear__hit').first().boundingBox());
+  await cat.trace(page);
+  await pen.down(gear);
+  for (const p of line(gear, { x: gear.x + 40, y: gear.y + 30 }, 8).slice(1)) {
+    await pen.move(p);
+    await page.waitForTimeout(40);
+  }
+  await t.until(() => document.querySelector('[data-cat]').dataset.drag === 'wrench', null, 4000);
+  t.ok('歯車は、指で回すと、レンチで付き合う', true, (await cat.modes(page)).join());
+  await pen.up();
+  await settle(6000);
+  await cat.trace(page);
+  await page.waitForTimeout(300);
+  await t.drag(line({ x: 90, y: 400 }, { x: 330, y: 400 }, 10), 60);
+  await page.waitForTimeout(500);
+  t.ok('空白のドラッグでは、毛糸玉を運ばない', !(await cat.modes(page)).includes('drag'), (await cat.modes(page)).join());
+}
+
+/** 画面の高さ（スマホのアドレスバー）が変わっても、寝床と猫が離れない。記事の本文では、寝床を隠さない */
+async function catViewport(t) {
+  const { page } = t;
+  await page.addInitScript(() => localStorage.setItem('zrg:cat', 'awake'));
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  await page.waitForTimeout(400);
+  // 引っ込んでいる間も位置がずれないよう、transform を含まない配置（offset）で比べる
+  const gap = async () => {
+    const bed = await page.locator('[data-cat-bed]').evaluate((e) => ({ x: e.offsetLeft + e.offsetWidth / 2, y: e.offsetTop + e.offsetHeight / 2, bottom: e.offsetTop + e.offsetHeight }));
+    const f = await page.locator('[data-cat]').evaluate((e) => ({ x: Number(e.style.getPropertyValue('--x')), y: Number(e.style.getPropertyValue('--y')), mode: e.dataset.mode }));
+    return { dx: f.x - bed.x, dy: f.y - bed.y, bottom: bed.bottom, mode: f.mode };
+  };
+  for (const height of [700, 640, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    await page.waitForTimeout(700);
+    const g = await gap();
+    t.ok(`画面の高さが ${height}px になっても、猫は寝床の上にいて、寝床は画面の中`, Math.abs(g.dx) < 3 && Math.abs(g.dy) < 3 && g.bottom <= height, JSON.stringify(g));
+  }
+  await page.goto(`${BASE}/notes/about-this-site/`);
+  await page.waitForTimeout(1200);
+  const total = await page.evaluate(() => document.documentElement.scrollHeight);
+  let hidden = 0;
+  let steps = 0;
+  for (let y = 0; y < total - 800; y += 200) {
+    await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y);
+    await page.waitForTimeout(350);
+    steps++;
+    if (await page.evaluate(() => document.querySelector('[data-cat-bed]').hasAttribute('data-shy'))) hidden++;
+  }
+  t.ok('記事の本文を読み進めても、寝床と猫は、本文に重なっただけでは隠れない', steps >= 4 && hidden === 0, `${hidden}/${steps}`);
+}
+
+/** 遠くの部品をつかむと、カーソルの端末でもワープする。近ければ歩く */
+async function catWarp(t) {
+  const { page } = t;
+  await page.addInitScript(() => localStorage.setItem('zrg:cat', 'awake'));
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  await page.waitForTimeout(500);
+  const knob = page.locator('[data-knob]').nth(1);
+  await knob.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(600);
+  const at = middle(await knob.boundingBox());
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-cat]');
+    window.__warp = [];
+    new MutationObserver(() => window.__warp.push([el.dataset.mode, Math.round(performance.now())])).observe(el, { attributes: true, attributeFilter: ['data-mode'] });
+  });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 4, at.y - 6);
+  for (const p of line(at, { x: at.x, y: at.y - 60 }, 6).slice(1)) {
+    await page.mouse.move(p.x, p.y);
+    await page.waitForTimeout(30);
+  }
+  await t.until(() => document.querySelector('[data-cat]').dataset.drag === 'pull', null, 4000);
+  const seen = await page.evaluate(() => window.__warp);
+  const order = seen.map(([m]) => m);
+  t.ok('遠くのつまみをつかむと、歩かずにワープして付き合う', order.includes('warp') && order.indexOf('warp') < order.indexOf('drag') && !order.slice(order.indexOf('warp')).includes('walk'), order.join());
+  const w = seen.findIndex(([m]) => m === 'warp');
+  const took = seen[w + 1][1] - seen[w][1];
+  t.ok('ワープは 0.3 秒ほどで終わる', took >= 180 && took <= 700, `${took}ms`);
+  await t.shot('warp-pull');
+  await page.mouse.up();
+  await t.until(() => ['sit', 'walk'].includes(document.querySelector('[data-cat]').dataset.mode), null, 4000);
+  // 近くなら、ワープしない
+  await page.waitForTimeout(800);
+  const feet = await cat.feet(page);
+  await page.mouse.move(feet.x + 40, feet.y - 20, { steps: 4 });
+  await page.waitForTimeout(600);
+  await page.evaluate(() => (window.__warp.length = 0));
+  const near = middle(await knob.boundingBox());
+  const sit = await cat.feet(page);
+  t.ok('寝床から遠いつまみの近くに猫はいる', apart2(sit, near) < 400);
+  await page.mouse.move(near.x, near.y, { steps: 12 });
+  await page.waitForTimeout(1500);
+  await page.mouse.down();
+  await page.mouse.move(near.x, near.y - 40, { steps: 5 });
+  await t.until(() => document.querySelector('[data-cat]').dataset.drag === 'pull', null, 4000);
+  const order2 = (await page.evaluate(() => window.__warp)).map(([m]) => m);
+  t.ok('近くのつまみには、これまでどおり、歩いて付き合う', !order2.includes('warp'), order2.join());
+  await page.mouse.up();
+}
+const apart2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
 async function catCalm(t) {
   const { page } = t;
   await t.home();
@@ -2440,6 +2646,9 @@ jobs.push(['pc1440-cat', { ...sizes.pc1440, webgl: false }, catPc]);
 jobs.push(['pc1440-catDrag', { ...sizes.pc1440, webgl: false }, catDrag]);
 jobs.push(['pc1440-catScroll', { ...sizes.pc1440, webgl: false }, catScroll]);
 jobs.push(['sp390-cat', { ...sizes.sp390, webgl: false }, catTouch]);
+jobs.push(['sp390-catRoam', { ...sizes.sp390, webgl: false }, catRoam]);
+jobs.push(['sp390-catViewport', { ...sizes.sp390, webgl: false }, catViewport]);
+jobs.push(['pc1440-catWarp', { ...sizes.pc1440, webgl: false }, catWarp]);
 jobs.push(['calm1440-cat', { ...sizes.pc1440, webgl: false, calm: true }, catCalm]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);
 jobs.push(['pc1440-noStorage', { ...sizes.pc1440, webgl: false }, noStorage]);

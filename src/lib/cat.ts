@@ -8,6 +8,8 @@
 //                              nap
 //   sit / walk ──ページをドラッグし始めた──▶ drag ──離した──▶ drop（置く）──▶ sit
 //   sit / walk の間にページが動くと、紙の上に乗っているように流されて（drift）、歩いて戻る。
+//   指の端末では、触れた所の要素へ歩いて行き（walk）、着いたら猫パンチ（swat）。部品のドラッグには付き合う。
+//   遠くの部品をつかんだ時は、歩かず warp（縮んで消え、部品のそばへ現れる）して、すぐ drag に入る。
 //   寝床にいる猫は hop で跳んで出る。寝かせると home（歩いて戻る）──▶ hop ──▶ sleep
 import { BITE, WRENCH, gap } from './cat-wrench.ts';
 
@@ -21,7 +23,7 @@ export const UNIT = 1.12;
 /** 画面を見下ろす角度。床に立つ猫を、少し上から見る */
 export const PITCH = 0.36;
 
-export type Mode = 'sleep' | 'wake' | 'sit' | 'walk' | 'swat' | 'nap' | 'home' | 'hop' | 'drag' | 'drop';
+export type Mode = 'sleep' | 'wake' | 'sit' | 'walk' | 'swat' | 'nap' | 'home' | 'hop' | 'drag' | 'drop' | 'warp';
 
 /** ドラッグ中の付き合い方。毛糸玉を運ぶ、くわえたレンチで引っ張る、軸に掛けたレンチをくわえて回る、眺める、のぞき込む */
 export type Drag = 'carry' | 'pull' | 'wrench' | 'watch' | 'peek';
@@ -57,6 +59,11 @@ export interface Haul extends Point {
   on: boolean;
 }
 
+/** 瞬間移動の途中。現れる側（部品のそば）へ移し終えたか */
+interface Warp {
+  landed: boolean;
+}
+
 interface Hop {
   from: Point;
   to: Point;
@@ -88,6 +95,7 @@ export interface Cat {
   /** ドラッグに付き合っている間の種類。置き終わるまで残る */
   drag: Drag | null;
   haul: Haul | null;
+  warp: Warp | null;
 }
 
 export interface Scene {
@@ -97,6 +105,10 @@ export interface Scene {
   pointer: Point | null;
   /** 追いかけてよいか。細かく指せるポインターで、動きを減らす設定ではない時だけ */
   follow: boolean;
+  /** 指の端末で、起きた猫が寝床の外へ出て動いてよいか。追いかけはせず、動きを減らす設定ではない時だけ */
+  touch: boolean;
+  /** 指で触れた所の、いまの画面での位置。猫はそこへ歩いて行って猫パンチをする。触れていない・見えなくなった時は null */
+  tap: Point | null;
   /** ページの上で続いているドラッグ */
   drag: Drag | null;
   /** カーソルではなく、つかんだ部品そのものに付き合う時の、その部品 */
@@ -128,6 +140,9 @@ export const ARRIVE = 5;
 export const LEAVE = 30;
 /** 着いてから座るまでの秒数 */
 const REST = 0.25;
+/** 瞬間移動の秒数（前半に縮んで消え、後半に現れる）と、それを使う、行き先までの距離（px） */
+export const WARP_TIME = 0.26;
+export const WARP_FROM = 180;
 /** この距離より小さなカーソルの揺れは、動いたことにしない */
 export const JITTER = 3;
 /** カーソルから見た猫の足もと。少し後ろの斜め下 */
@@ -185,6 +200,7 @@ export const asleep = (bed: Point): Cat => ({
   hop: null,
   drag: null,
   haul: null,
+  warp: null,
 });
 
 export const isAwake = (cat: Cat) => cat.mode !== 'sleep';
@@ -193,12 +209,16 @@ export const goingHome = (cat: Cat) => cat.mode === 'home' || cat.hop?.then === 
 
 /** 追いかけてよい端末か。指の端末と、動きを減らす設定では追いかけない */
 export const canFollow = (env: { fine: boolean; calm: boolean }) => env.fine && !env.calm;
+/** 指の端末で、猫が寝床の外へ出て動いてよいか。動きを減らす設定では出ない */
+export const canRoam = (env: { fine: boolean; calm: boolean }) => !env.fine && !env.calm;
+/** 猫が寝床を出て動く端末か（カーソルを追う端末か、指の端末か） */
+const active = (scene: Scene) => scene.follow || scene.touch;
 
 /** 保存する値。寝床へ戻る途中は、寝かせたものとして保存する。初めての人は何も保存されておらず、寝たまま */
 export const keep = (cat: Cat) => (cat.mode === 'sleep' || goingHome(cat) ? 'asleep' : 'awake');
 export const wasAwake = (stored: string | null) => stored === 'awake';
 
-const go = (cat: Cat, mode: Mode): Cat => ({ ...cat, mode, t: 0, rest: 0, drag: null, haul: null });
+const go = (cat: Cat, mode: Mode): Cat => ({ ...cat, mode, t: 0, rest: 0, drag: null, haul: null, warp: null });
 const stop = (cat: Cat): Cat => ({ ...cat, vx: 0, vy: 0 });
 
 /** 保存から戻した猫。起きていた猫は、起きる動きを省いて寝床に座っている */
@@ -223,7 +243,9 @@ export function toggle(cat: Cat, bed: Point): Cat {
   return { ...stop(go(cat, 'sit')), still: 0 };
 }
 
-const busy = (cat: Cat) => ['sleep', 'wake', 'home', 'hop', 'drag'].includes(cat.mode);
+const busy = (cat: Cat) => ['sleep', 'wake', 'home', 'hop', 'drag', 'warp'].includes(cat.mode);
+/** 触れた所へ向かい始めてよい状態か */
+export const canErrand = (cat: Cat) => !busy(cat);
 
 /** 前足を出してよい近さか。足もとの近くか、もうほとんど追いついている所 */
 export const inReach = (cat: Cat, at: Point, scene: Scene) =>
@@ -236,8 +258,10 @@ export const inReach = (cat: Cat, at: Point, scene: Scene) =>
 export function poke(cat: Cat, at: Point, scene: Scene): Cat {
   if (!scene.follow || busy(cat)) return cat;
   if (!inReach(cat, at, scene)) return moved(cat);
-  return { ...go(cat, 'swat'), still: 0, face: at.x >= cat.x ? 1 : -1, aim: at, swats: cat.swats + 1 };
+  return swatAt(cat, at);
 }
+
+const swatAt = (cat: Cat, at: Point): Cat => ({ ...go(cat, 'swat'), still: 0, face: at.x >= cat.x ? 1 : -1, aim: at, swats: cat.swats + 1 });
 
 /** 押した所から、ドラッグと言えるほど動いたか */
 export const isDrag = (from: Point, to: Point) => Math.hypot(to.x - from.x, to.y - from.y) >= DRAG_FROM;
@@ -295,7 +319,7 @@ export function drift(cat: Cat, by: number, scene: Scene): Cat {
 /** ドラッグの相手。歯車と天体模型では、カーソルがどこへ行っても部品だけを見る */
 export function partner(cat: Cat, scene: Scene): Point | null {
   if (cat.drag === 'wrench' || cat.drag === 'watch') return scene.part;
-  return (cat.drag && scene.part) || scene.pointer;
+  return (cat.drag && scene.part) || scene.pointer || scene.tap;
 }
 
 /** 相手から見た、猫の足もと。x は相手から離れる向き */
@@ -507,9 +531,43 @@ export function advance(cat: Cat, scene: Scene, dt: number): Cat {
   return tick(next, scene, dt);
 }
 
-/** ドラッグに付き合い始めるか。寝床の中の猫は、先に跳んで出る */
-const joins = (cat: Cat, scene: Scene) => scene.drag !== null && scene.follow && !cat.inBed;
 const join = (cat: Cat, scene: Scene): Cat => ({ ...go(cat, 'drag'), drag: scene.drag, still: 0 });
+
+/** ドラッグが始まった時に猫が立つ所と、その向き。相手が見えない時は null */
+function landing(cat: Cat, scene: Scene): { at: Point; face: 1 | -1 } | null {
+  const as: Cat = { ...cat, drag: scene.drag, haul: null };
+  const [at, p] = [goal(as, scene), partner(as, scene)];
+  return at && p ? { at: { x: at.x, y: at.y }, face: p.x >= at.x ? 1 : -1 } : null;
+}
+
+/**
+ * ドラッグに付き合い始める。部品が WARP_FROM 以上遠ければ、歩かずに瞬間移動して付き合う。
+ * 毛糸玉は、拾いに行くので歩く。寝床の中の猫は、近ければ先に跳んで出る（null を返す）
+ */
+function approach(cat: Cat, scene: Scene): Cat | null {
+  if (scene.drag === null || !active(scene)) return null;
+  const to = scene.drag === 'carry' ? null : landing(cat, scene);
+  if (to && Math.hypot(to.at.x - cat.x, to.at.y - cat.y) >= WARP_FROM) return { ...stop(go(cat, 'warp')), warp: { landed: false } };
+  return cat.inBed ? null : join(cat, scene);
+}
+
+/** 瞬間移動の見た目。前半は縮んで消え、後半は部品のそばで元の大きさへ戻る。puff は、その半分の間の、煙の広がり（0〜1） */
+export function warping(cat: Cat): { size: number; puff: number } | null {
+  if (cat.mode !== 'warp') return null;
+  const half = WARP_TIME / 2;
+  const first = cat.t < half;
+  const p = clamp(first ? cat.t / half : (cat.t - half) / half, 0, 1);
+  // 縮む時は加速して消え、現れる時は少し大きくなってから戻る
+  const size = first ? (1 - p) * (1 - p) : 1 + 2.4 * (p - 1) ** 3 + 1.4 * (p - 1) ** 2;
+  return { size: Math.max(size, 0), puff: p };
+}
+
+/** 画面の大きさが変わった時に、外にいる猫を画面の中へ戻す */
+export function keepIn(cat: Cat, scene: Scene): Cat {
+  if (cat.inBed || cat.mode === 'sleep') return cat;
+  const to = inside(cat, scene);
+  return to.x === cat.x && to.y === cat.y ? cat : { ...cat, ...to };
+}
 
 function tick(cat: Cat, scene: Scene, dt: number): Cat {
   const next: Cat = { ...cat, t: cat.t + dt };
@@ -528,11 +586,23 @@ function tick(cat: Cat, scene: Scene, dt: number): Cat {
     case 'nap':
       return { ...next, still: cat.still + dt };
     case 'drag':
-      if (scene.drag && scene.follow) return accompany(next, scene, dt);
+      if (scene.drag && active(scene)) return accompany(next, scene, dt);
       return { ...go(next, 'drop'), drag: cat.drag, still: 0 };
+    case 'warp': {
+      const half = WARP_TIME / 2;
+      let now = next;
+      // 縮み終わった所で、部品のそばへ移す。その間にドラッグが終わっていたら、元の場所に出る
+      if (!cat.warp!.landed && next.t >= half) {
+        const to = scene.drag && active(scene) ? landing(cat, scene) : null;
+        now = { ...next, ...(to?.at ?? {}), face: to?.face ?? next.face, inBed: to ? false : next.inBed, warp: { landed: true } };
+      }
+      if (next.t < WARP_TIME) return now;
+      return scene.drag && active(scene) && !now.inBed ? join(now, scene) : stop(go(now, 'sit'));
+    }
     case 'drop': {
       // 置き終わる前に次のドラッグが始まったら、すぐ付き合う
-      if (joins(cat, scene)) return join(next, scene);
+      const joined = approach(cat, scene);
+      if (joined) return joined;
       const slid = slide(next, dt);
       return next.t >= DROP_TIME ? stop(go(slid, 'sit')) : slid;
     }
@@ -553,11 +623,15 @@ function tick(cat: Cat, scene: Scene, dt: number): Cat {
       return chase(next, step, dt);
     }
     case 'sit': {
-      if (joins(cat, scene)) return join(next, scene);
-      // 追いかけない時は昼寝もしないので、眠気をためない
-      const still = scene.follow ? cat.still + dt : 0;
-      const to = scene.follow ? goal(cat, scene) : null;
-      if (to && !near(cat, to, cat.inBed ? DOORSTEP : LEAVE)) {
+      const joined = approach(cat, scene);
+      if (joined) return joined;
+      // 触れた所が前足の届く近さなら、歩かずに打つ。寝床の中からは、先に跳んで出る
+      if (scene.tap && !cat.inBed && near(cat, scene.tap, PUNCH_RANGE)) return swatAt(next, scene.tap);
+      // 追いかけない端末でも、寝床の外の猫は昼寝する。寝床の中は眠気をためない
+      const still = scene.follow || (scene.touch && !cat.inBed) ? cat.still + dt : 0;
+      const to = active(scene) ? goal(cat, scene) : null;
+      // 触れた所へは、行き先のすぐそばまで歩く（猫パンチが届かないまま座り込まない）
+      if (to && (!near(cat, to, scene.tap ? ARRIVE : cat.inBed ? DOORSTEP : LEAVE) || (scene.tap && cat.inBed))) {
         return cat.inBed ? jump(next, doorstep(scene.bed, to), 'walk') : go(next, 'walk');
       }
       const p = scene.pointer;
@@ -566,11 +640,14 @@ function tick(cat: Cat, scene: Scene, dt: number): Cat {
       return sleepy ? { ...go(next, 'nap'), still } : { ...next, still, face };
     }
     case 'walk': {
-      if (joins(cat, scene)) return join(next, scene);
+      const joined = approach(cat, scene);
+      if (joined) return joined;
       const still = cat.still + dt;
-      const to = scene.follow ? goal(cat, scene) : null;
+      const to = active(scene) ? goal(cat, scene) : null;
       const walked: Cat = { ...(to ? chase(next, to, dt) : { ...next, vx: 0, vy: 0 }), still };
-      if (to && !near(walked, to, ARRIVE)) return { ...walked, rest: 0 };
+      // 触れた所は、ページが流れていれば動き続ける。追いつききらなくても、ほぼ着いたら打つ
+      if (to && !near(walked, to, scene.tap ? LEAVE : ARRIVE)) return { ...walked, rest: 0 };
+      if (scene.tap) return swatAt(walked, scene.tap);
       const rest = cat.rest + dt;
       return rest >= REST ? stop(go(walked, 'sit')) : { ...walked, vx: walked.vx * 0.7, vy: walked.vy * 0.7, rest };
     }
@@ -582,5 +659,5 @@ export function needsFrame(cat: Cat, scene: Scene): boolean {
   if (cat.mode === 'sleep' || cat.mode === 'nap') return false;
   // つかんだまま手が止まれば、猫も落ち着く。動けば pointermove がまた呼ぶ
   if (cat.mode === 'drag') return cat.still < NAP_AFTER || Math.hypot(cat.vx, cat.vy) > 1;
-  return cat.mode !== 'sit' || scene.follow;
+  return cat.mode !== 'sit' || scene.follow || (scene.touch && !cat.inBed);
 }

@@ -5,11 +5,15 @@ const CONTROLS = 'main button:not([hidden]), main .button, main input:not(.sr), 
 /** 狭い画面の記事では、本文を読む間もしまう。文字が下に入らないようにするため */
 const PROSE = 'main :is(p, li, td, th, pre, figcaption, h2, h3, blockquote)';
 
-/** area は画面の中で守る四角（隅の物が見えない時は null）。重なり始めと終わりに onChange を呼ぶ */
+/**
+ * area は画面の中で守る四角（隅の物が見えない時は null）。重なり始めと終わりに onChange を呼ぶ。
+ * prose を false にすると、狭い画面の記事でも本文は避けず、押す所だけを避ける
+ */
 export function watchOverlap(
   area: () => { left: number; top: number; width: number; height: number } | null,
   onChange: (over: boolean) => void,
   extra = '',
+  prose = true,
 ) {
   const touching = new Set<Element>();
   let watcher: IntersectionObserver | null = null;
@@ -28,13 +32,16 @@ export function watchOverlap(
       },
       { rootMargin: margin },
     );
-    const article = document.body.classList.contains('is-article') && matchMedia('(max-width: 760px)').matches;
+    const article = prose && document.body.classList.contains('is-article') && matchMedia('(max-width: 760px)').matches;
     for (const el of document.querySelectorAll([CONTROLS, extra, article && PROSE].filter(Boolean).join())) watcher.observe(el);
   };
   let resizing = 0;
-  addEventListener('resize', () => {
+  const later = () => {
     clearTimeout(resizing);
     resizing = window.setTimeout(watch, 200);
-  });
+  };
+  // スマホのアドレスバーが伸び縮みしても、守る四角の位置を取り直す
+  addEventListener('resize', later);
+  visualViewport?.addEventListener('resize', later);
   watch();
 }

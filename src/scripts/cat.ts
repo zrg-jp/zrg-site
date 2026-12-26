@@ -5,7 +5,9 @@ import {
   advance,
   asleep,
   bedtime,
+  canErrand,
   canFollow,
+  canRoam,
   drift,
   goingHome,
   gripOf,
@@ -13,12 +15,14 @@ import {
   isAwake,
   isDrag,
   keep,
+  keepIn,
   moved,
   needsFrame,
   partner,
   poke,
   restore,
   toggle,
+  warping,
   type Cat,
   type Drag,
   type Part,
@@ -26,7 +30,7 @@ import {
   type Scene,
 } from '../lib/cat.ts';
 import { createRig, move, twitch, type Cue } from '../lib/cat-rig.ts';
-import { FRAME, drawCat, type Coat } from './cat-draw.ts';
+import { FRAME, drawCat, drawPuff, type Coat } from './cat-draw.ts';
 import { cssVar, isCalm, isFine, need, recall, store } from './env.ts';
 import { watchOverlap } from './shy.ts';
 import { mew, paw } from './sound.ts';
@@ -43,11 +47,19 @@ export function setupCat() {
   const bedButton = need<HTMLButtonElement>(document, '[data-cat-bed]');
   const g = canvas.getContext('2d')!;
 
-  const bedPoint = (): Point => ({
-    x: bedButton.offsetLeft + bedButton.offsetWidth * SEAT.x,
-    y: bedButton.offsetTop + bedButton.offsetHeight * SEAT.y,
-  });
-  const follow = () => canFollow({ fine: isFine(), calm: isCalm() });
+  /** 寝床の、いまの画面での位置。引っ込んでいる間の translate は、寝床の居場所ではないので除く */
+  const bedPoint = (): Point => {
+    const r = bedButton.getBoundingClientRect();
+    const [dx, dy] = getComputedStyle(bedButton).translate.split(' ').map((v) => parseFloat(v) || 0);
+    return { x: r.left - (dx || 0) + r.width * SEAT.x, y: r.top - (dy || 0) + r.height * SEAT.y };
+  };
+  /** 画面の、猫が立てる範囲の右端と下端。スマホのアドレスバーが伸び縮みしても、見えている範囲に合わせる */
+  const viewW = () => Math.min(document.documentElement.clientWidth, visualViewport ? visualViewport.offsetLeft + visualViewport.width : Infinity);
+  const viewH = () => (visualViewport ? visualViewport.offsetTop + visualViewport.height : innerHeight);
+  /** 細かく指せるポインターを使っているか。最初は端末の種類で決め、実際に触れたポインターの種類で切り替える */
+  let fine = isFine();
+  const follow = () => canFollow({ fine, calm: isCalm() });
+  const roam = () => canRoam({ fine, calm: isCalm() });
 
   let pointer: Point | null = null;
   /** 指で触れた所。追いかけはしないが、しばらく見つめる */
@@ -60,6 +72,20 @@ export function setupCat() {
   let drag: Drag | null = null;
   /** カーソルを追わずに、そばに居続ける部品か、引っ張る棒 */
   let held: { el: Element; bar: boolean } | null = null;
+  /** 指で触れた要素と、その中の位置。毎コマ、要素の今の位置から行き先を取り直すので、スクロールされても同じ所へ向かう */
+  let errand: { el: Element; dx: number; dy: number } | null = null;
+  const tapAt = (): Point | null => {
+    if (!errand) return null;
+    const { el, dx, dy } = errand;
+    const r = el.isConnected && el.getClientRects().length ? el.getBoundingClientRect() : null;
+    const at = r && { x: r.left + dx, y: r.top + dy };
+    // 消えた、隠れた、画面の外へ出た。空振りせず、その場に座る
+    if (!at || at.x < 0 || at.y < 0 || at.x > viewW() || at.y > viewH()) {
+      errand = null;
+      return null;
+    }
+    return at;
+  };
   let unit = UNIT;
   let coat = readCoat();
   let bed = bedPoint();
@@ -67,15 +93,17 @@ export function setupCat() {
     bed,
     pointer,
     follow: follow(),
+    touch: roam(),
+    tap: tapAt(),
     drag,
     part: held && partOf(held.el, held.bar ? pointer : null),
     scale: unit / UNIT,
-    width: document.documentElement.clientWidth,
-    height: innerHeight,
+    width: viewW(),
+    height: viewH(),
   });
   const shutter = need<HTMLDialogElement>(document, '[data-shutter]');
   const cue = (now = scene()): Cue => ({
-    pointer: pointer ?? touched,
+    pointer: pointer ?? now.tap ?? touched,
     partner: partner(cat, now),
     part: now.part,
     peek,
@@ -138,7 +166,12 @@ export function setupCat() {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, canvas.width, canvas.height);
     g.setTransform(k, 0, 0, k, FRAME.side * k, FRAME.up * k);
+    const warp = warping(cat);
+    g.save();
+    if (warp) g.scale(warp.size, warp.size);
     drawCat(g, rig, cat, coat, unit);
+    g.restore();
+    if (warp) drawPuff(g, warp.puff, coat);
     const awake = isAwake(cat) && !goingHome(cat);
     const label = awake ? '猫を寝床へ戻す' : '寝ている猫を起こす';
     if (shown !== label) {
@@ -165,7 +198,8 @@ export function setupCat() {
       cat = drift(cat, by, scene());
       if (cat !== was) return start();
       // 流されない猫は、動き始めに一度だけ耳を振る。読み進める邪魔をしないよう、待機中と同じく、少ないコマ数で描く
-      const here = cat.mode === 'sleep' || cat.mode === 'nap' || (cat.mode === 'sit' && cat.inBed);
+      // 指の端末で外にいる猫は、流されずに画面の中にいるまま、耳を振る
+      const here = cat.mode === 'sleep' || cat.mode === 'nap' || (cat.mode === 'sit' && (cat.inBed || roam()));
       if (!by || !quiet || !here || isCalm() || (covering && cat.inBed)) return;
       twitch(rig, Math.random() < 0.5 ? 1 : -1);
       if (needsFrame(cat, scene())) return;
@@ -176,8 +210,12 @@ export function setupCat() {
   );
   const step = (dt: number) => {
     const before = cat.mode;
+    const swats = cat.swats;
     const now = scene();
     cat = advance(cat, now, dt);
+    // 打った（用が済んだ）、戻る、ドラッグに付き合う、寝た。触れた所へ向かうのはやめる
+    if (errand && ((cat.mode === 'swat' && before !== 'swat') || goingHome(cat) || cat.mode === 'drag' || cat.mode === 'warp' || cat.mode === 'sleep')) errand = null;
+    if (cat.swats !== swats) mew('swat');
     const busy = move(rig, cat, cue(now), dt);
     paint();
     if (before === 'hop' && cat.mode === 'sleep') mew('sleep');
@@ -246,25 +284,47 @@ export function setupCat() {
   bedButton.addEventListener('focus', () => notice(bedButton.matches(':focus-visible')));
   bedButton.addEventListener('blur', () => notice(false));
 
-  // カーソル。指（touch）の動きは追わない
+  /** 触れたポインターの種類で、入力の体系（カーソルを追う／指で触れる）を切り替える。ペンは細かく指せるので、カーソルと同じ */
+  const sense = (e: PointerEvent) => {
+    // ブラウザーが画面の隅に出す、動いていないマウスの合図では、切り替えない
+    if (e.type === 'pointermove' && e.pointerType === 'mouse' && e.movementX === 0 && e.movementY === 0) return;
+    if (fine === (e.pointerType !== 'touch')) return;
+    fine = !fine;
+    pointer = null;
+    errand = null;
+    letGo();
+    start();
+  };
+  // カーソル。指（touch）は追わず、部品をつかんだ間だけ、その動きに付き合う
   addEventListener(
     'pointermove',
     (e) => {
-      if (e.pointerType === 'touch') return;
+      sense(e);
       const at = { x: e.clientX, y: e.clientY };
       if (press?.id === e.pointerId) {
         // ボタンを離したことを知らされないまま、戻ってきた
         if (!(e.buttons & 1)) letGo();
-        else if (!drag && isAwake(cat) && follow() && isDrag(press.at, at)) {
+        else if (!drag && isAwake(cat) && (follow() || roam()) && isDrag(press.at, at)) {
           const { target } = press;
           const grip = gripOf((parts, grabbed) => {
             const part = target.closest(parts);
             return part !== null && (!grabbed || part.hasPointerCapture(e.pointerId));
           });
-          drag = grip.drag;
-          const el = grip.bar ? document.querySelector(grip.bar) : grip.stay ? target.closest(grip.parts) : null;
-          held = el && { el, bar: grip.bar !== undefined };
+          // 空白のドラッグは、指ではページのスクロールなので、毛糸玉を運ばない
+          if (follow() || grip.drag !== 'carry') {
+            drag = grip.drag;
+            errand = null;
+            const el = grip.bar ? document.querySelector(grip.bar) : grip.stay ? target.closest(grip.parts) : null;
+            held = el && { el, bar: grip.bar !== undefined };
+          }
         }
+      }
+      if (!fine) {
+        // 指は、ドラッグに付き合っている間だけ追う。昼寝していれば起こす
+        if (!drag) return;
+        pointer = at;
+        cat = moved(cat);
+        return start();
       }
       if (!hasMoved(pointer, at)) return;
       pointer = at;
@@ -289,19 +349,20 @@ export function setupCat() {
     if (!drag) return;
     drag = null;
     held = null;
+    // 指を離したら、そこへは行かず、その場に座る
+    if (!fine) pointer = null;
     start();
   };
   addEventListener(
     'pointerdown',
     (e) => {
+      sense(e);
       const target = e.target as Element;
       if (!isAwake(cat) || !e.isPrimary || e.button !== 0 || target.closest('[data-cat-bed]')) return;
       const at = { x: e.clientX, y: e.clientY };
-      if (isFine()) {
-        press = { id: e.pointerId, at, target };
-        return;
-      }
-      // 指の端末では、触れた所を見つめるだけ
+      press = { id: e.pointerId, at, target };
+      if (fine) return;
+      // 指の端末では、触れた所をしばらく見つめる
       touched = at;
       clearTimeout(forget);
       forget = window.setTimeout(() => {
@@ -316,11 +377,21 @@ export function setupCat() {
     'pointerup',
     (e) => {
       if (press?.id !== e.pointerId) return;
-      const click = !drag && !isDrag(press.at, { x: e.clientX, y: e.clientY });
+      const at = { x: e.clientX, y: e.clientY };
+      const { target } = press;
+      const click = !drag && !isDrag(press.at, at);
       letGo();
       if (!click) return;
+      if (!fine) {
+        // 指で触れた要素へ歩いて行き、着いたら猫パンチ。要素と、その中の位置を覚え、いまの位置は毎コマ取り直す
+        if (!roam() || !isAwake(cat) || !canErrand(cat) || goingHome(cat) || !target.isConnected) return;
+        const r = target.getBoundingClientRect();
+        errand = { el: target, dx: at.x - r.left, dy: at.y - r.top };
+        cat = moved(cat);
+        return react();
+      }
       const { swats } = cat;
-      cat = poke(cat, { x: e.clientX, y: e.clientY }, scene());
+      cat = poke(cat, at, scene());
       if (cat.swats !== swats) mew('swat');
       if (isAwake(cat)) react();
     },
@@ -341,13 +412,21 @@ export function setupCat() {
     react();
   });
 
-  // 寝床は画面に固定なので、画面の大きさが変われば足もとも変わる
-  addEventListener('resize', () => {
+  // 寝床は画面に固定なので、画面の大きさが変われば足もとも変わる。スマホのアドレスバーの伸び縮みや拡大は、visualViewport が知らせる
+  let relaying = 0;
+  const relay = () => {
+    relaying = 0;
     bed = bedPoint();
-    cat = advance(cat, scene(), 0);
+    const now = scene();
+    cat = keepIn(advance(cat, now, 0), now);
     fit();
     paint();
-  });
+    if (cat.mode !== 'sleep' && needsFrame(cat, now)) start();
+  };
+  const relayLater = () => (relaying ||= requestAnimationFrame(relay));
+  addEventListener('resize', relayLater);
+  visualViewport?.addEventListener('resize', relayLater);
+  visualViewport?.addEventListener('scroll', relayLater);
   // 昼夜と、レールの形で、毛の色と首輪の色が変わる
   new MutationObserver(() => {
     coat = readCoat();
@@ -357,12 +436,18 @@ export function setupCat() {
 
   fit();
   watchOverlap(
-    () => ({ left: bedButton.offsetLeft, top: bedButton.offsetTop, width: bedButton.offsetWidth, height: bedButton.offsetHeight }),
+    () => {
+      const at = bedPoint();
+      const [w, h] = [bedButton.offsetWidth, bedButton.offsetHeight];
+      return { left: at.x - w * SEAT.x, top: at.y - h * SEAT.y, width: w, height: h };
+    },
     (over) => {
       covering = over;
       paint();
     },
     'main label, main textarea',
+    // 記事の本文に重なっただけでは、寝床も猫も隠さない。押す所だけを避ける
+    false,
   );
 
   move(rig, cat, cue(), 0);

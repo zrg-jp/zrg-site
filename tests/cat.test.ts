@@ -15,10 +15,14 @@ import {
   SPEED,
   SWAT_TIME,
   WAKE_TIME,
+  WARP_FROM,
+  WARP_TIME,
   advance,
   asleep,
   bedtime,
+  canErrand,
   canFollow,
+  canRoam,
   doorstep,
   drift,
   goal,
@@ -28,12 +32,14 @@ import {
   isAwake,
   isDrag,
   keep,
+  keepIn,
   moved,
   needsFrame,
   poke,
   restore,
   toggle,
   wake,
+  warping,
   type Cat,
   type Drag,
   type Part,
@@ -42,7 +48,7 @@ import {
 } from '../src/lib/cat.ts';
 
 const bed: Point = { x: 70, y: 780 };
-const scene = (over: Partial<Scene> = {}): Scene => ({ bed, pointer: null, follow: true, drag: null, part: null, scale: 1, width: 1440, height: 900, ...over });
+const scene = (over: Partial<Scene> = {}): Scene => ({ bed, pointer: null, follow: true, touch: false, tap: null, drag: null, part: null, scale: 1, width: 1440, height: 900, ...over });
 
 /** dt 秒ずつ、total 秒ぶん進める。途中の状態もすべて返す */
 function run(cat: Cat, s: Scene, total: number, dt = 1 / 60): Cat[] {
@@ -326,7 +332,7 @@ test('歩いている途中でも付き合い始め、置いている途中に�
   assert.ok(Math.hypot(joined.vx - walking.vx, joined.vy - walking.vy) < 90, '足は止めない');
   const dropping = advance(joined, s, 1 / 60);
   assert.equal(dropping.mode, 'drop');
-  const again = advance(dropping, { ...s, drag: 'pull' }, 1 / 60);
+  const again = advance(dropping, { ...s, pointer: { x: dropping.x + 40, y: dropping.y - 40 }, drag: 'pull' }, 1 / 60);
   assert.deepEqual([again.mode, again.drag], ['drag', 'pull']);
 });
 
@@ -746,4 +752,176 @@ test('音を切っている間は、猫パンチも毛糸玉も、音の仕組�
   made = 0;
   for (const play of all) play();
   assert.equal(made, 0);
+});
+
+// --- 指の端末 ---
+/** 指の端末。猫は寝床の外へ出て動けるが、カーソルは追わない */
+const finger = (over: Partial<Scene> = {}) => scene({ follow: false, touch: true, ...over });
+const modesOf = (frames: Cat[]) => frames.map((c) => c.mode).filter((m, i, all) => m !== all[i - 1]);
+
+test('指の端末では、カーソルは追わないが、寝床の外へ出て動ける。動きを減らす設定では出ない', () => {
+  assert.equal(canRoam({ fine: false, calm: false }), true);
+  assert.equal(canRoam({ fine: true, calm: false }), false);
+  assert.equal(canRoam({ fine: false, calm: true }), false);
+  assert.equal(canErrand(awake()), true);
+  for (const mode of ['sleep', 'wake', 'home', 'hop', 'drag', 'warp'] as const) assert.equal(canErrand(awake({ mode })), false, mode);
+});
+
+test('触れた所へ歩いて行き、着いたら猫パンチ。打つまでは空振りしない', () => {
+  const tap = { x: 900, y: 300 };
+  const frames = run(awake({ x: 300, y: 500 }), finger({ tap }), 6);
+  assert.deepEqual(modesOf(frames).slice(0, 3), ['walk', 'swat', 'sit']);
+  const swat = frames.find((c) => c.mode === 'swat')!;
+  assert.equal(swat.swats, 1);
+  assert.deepEqual(swat.aim, tap);
+  assert.equal(swat.face, 1, '触れた側を向いて打つ');
+  assert.ok(Math.hypot(swat.x - tap.x, swat.y - tap.y) < PUNCH_RANGE, '前足が届く所まで寄ってから打つ');
+  assert.ok(frames.slice(0, frames.indexOf(swat)).every((c) => c.mode !== 'swat'));
+});
+
+test('触れた所が近ければ、歩かずに打つ。打ち終わって触れた所を忘れれば、座って昼寝する', () => {
+  const cat = awake({ x: 500, y: 400 });
+  const near = { x: 540, y: 380 };
+  const hit = run(cat, finger({ tap: near }), SWAT_TIME - 0.1);
+  assert.deepEqual([modesOf(hit).join(), hit[0].swats, hit[0].face], ['swat', 1, 1]);
+  // 打ち始めた時点で、触れた所は忘れる（呼び出し側が渡さなくなる）
+  assert.deepEqual(modesOf(run(hit[0], finger(), 1)), ['swat', 'sit']);
+  const napped = last(run(cat, finger(), NAP_AFTER + 2));
+  assert.equal(napped.mode, 'nap');
+  assert.equal(needsFrame(napped, finger()), false);
+  assert.equal(needsFrame(cat, finger()), true, '座って昼寝を待つ間は描く');
+});
+
+test('寝床の中の猫は、先に跳んで出てから歩き、打つ。寝床のすぐそばでも、中からは打たない', () => {
+  for (const tap of [{ x: 700, y: 300 }, { x: bed.x + 30, y: bed.y - 20 }]) {
+    const frames = run(seated(), finger({ tap }), 4);
+    assert.deepEqual(modesOf(frames).slice(0, 3), ['hop', 'walk', 'swat'], JSON.stringify(tap));
+    assert.equal(frames.find((c) => c.mode === 'swat')!.inBed, false);
+  }
+});
+
+test('歩いている間にページがスクロールされても、触れた要素の今の位置へ向かって打つ', () => {
+  let tap: Point | null = { x: 1000, y: 700 };
+  let cat = awake({ x: 200, y: 500 });
+  const aims: Point[] = [];
+  for (let i = 0; i < 360; i++) {
+    // 要素は毎コマ、上へ流れる（指で下へ読み進めている）
+    if (tap) tap = { x: tap.x, y: tap.y - 1.2 };
+    const was = cat.mode;
+    cat = advance(cat, finger({ tap }), 1 / 60);
+    if (cat.mode === 'swat' && was !== 'swat') {
+      aims.push(cat.aim!);
+      tap = null;
+    }
+  }
+  assert.equal(aims.length, 1);
+  assert.ok(aims[0].y < 700 - 20, `流れた先を打つ ${aims[0].y}`);
+  assert.ok(Math.hypot(cat.x - aims[0].x, cat.y - aims[0].y) < PUNCH_RANGE, '打った所のそばにいる');
+});
+
+test('触れた要素が消えたり画面の外へ出たりしたら（行き先が無くなったら）、空振りせず、その場に座る', () => {
+  const walking = last(run(awake({ x: 200, y: 500 }), finger({ tap: { x: 1000, y: 300 } }), 0.5));
+  assert.equal(walking.mode, 'walk');
+  const frames = run(walking, finger(), 3);
+  assert.ok(frames.every((c) => c.mode !== 'swat'));
+  const there = last(frames);
+  assert.equal(there.mode, 'sit');
+  assert.ok(Math.hypot(there.x - walking.x, there.y - walking.y) < 120, '途中で座る');
+  assert.equal(there.swats, 0);
+});
+
+test('指では流されず、画面の中にとどまる。画面が縮んだら、外の猫は中へ戻る', () => {
+  const s = finger();
+  const cat = awake({ x: 600, y: 440 });
+  assert.equal(drift(cat, 300, s), cat);
+  assert.equal(keepIn(cat, s), cat);
+  const low = awake({ x: 600, y: 880 });
+  const kept = keepIn(low, { ...s, height: 600 });
+  assert.ok(kept.y <= 600 - 6 && kept.x === 600);
+  assert.equal(keepIn(seated({ y: 880 }), { ...s, height: 600 }).y, 880, '寝床の猫は動かさない');
+  assert.equal(keepIn(asleep(bed), { ...s, height: 300 }).y, bed.y);
+});
+
+for (const drag of ['pull', 'wrench', 'watch', 'peek'] as const) {
+  test(`指でも部品（${drag}）をつかむと付き合い、離すとその場に座る`, () => {
+    const part: Part = { ...grab, w: 80, h: 80, turn: 0 };
+    const s = finger({ pointer: grab, drag, part });
+    const begun = last(run(near(), s, 0.5));
+    assert.deepEqual([begun.mode, begun.drag], ['drag', drag]);
+    const after = run(begun, finger({ drag: null }), DROP_TIME + 0.3);
+    assert.equal(last(after).mode, 'sit');
+    assert.ok(Math.hypot(last(after).x - begun.x, last(after).y - begun.y) < 40, 'その場に座る');
+  });
+}
+
+test('指の端末の猫は、動きを減らす設定と、触れていない時には、ドラッグに付き合わない', () => {
+  const s = scene({ follow: false, touch: false, pointer: grab, drag: 'pull' });
+  assert.ok(run(near(), s, 1).every((c) => c.mode === 'sit'));
+  assert.ok(run(seated(), s, 1).every((c) => c.mode === 'sit'));
+  // 空白のドラッグ（毛糸玉）は、指ではページのスクロールなので、呼び出し側が渡さない。渡されても付き合うのは drag を持つ時だけ
+  assert.ok(run(near(), finger({ pointer: grab }), 1).every((c) => c.mode === 'sit'));
+});
+
+test('寝床の中の猫は、指で近くの部品をつかむと、跳んで出てから付き合う', () => {
+  const part: Part = { x: bed.x + 200, y: bed.y - 20, w: 80, h: 80, turn: 0 };
+  const frames = run(seated(), finger({ pointer: part, drag: 'wrench', part }), 3);
+  assert.deepEqual(modesOf(frames).slice(0, 3), ['hop', 'walk', 'drag']);
+});
+
+// --- ワープ ---
+test('遠くの部品をつかむと、歩かずに、縮んで消え、部品のそばへ現れて、すぐ付き合う', () => {
+  for (const drag of ['pull', 'wrench', 'watch', 'peek'] as const) {
+    const part: Part = { x: 1100, y: 300, w: 60, h: 60, turn: 0 };
+    const s = scene({ pointer: part, drag, part });
+    const cat = awake({ x: 200, y: 700 });
+    const frames = run(cat, s, WARP_TIME + 0.3);
+    assert.deepEqual(modesOf(frames).slice(0, 2), ['warp', 'drag'], drag);
+    const warped = frames.filter((c) => c.mode === 'warp');
+    assert.ok(Math.abs(warped.length / 60 - WARP_TIME) < 0.04, `${warped.length} コマ`);
+    assert.ok(warped[0].x === cat.x && warped[0].y === cat.y, '前半は元の場所で縮む');
+    const landed = warped[warped.length - 1];
+    assert.ok(Math.hypot(landed.x - part.x, landed.y - part.y) < 130, `${drag}: 部品のそばへ ${landed.x},${landed.y}`);
+    assert.equal(landed.inBed, false);
+    // 歩いて来てはいない（途中の速さが出ていない）
+    assert.ok(frames.every((c) => c.mode !== 'walk'));
+  }
+});
+
+test('ワープは WARP_FROM 以上離れた時だけ。近ければ、これまでどおり歩いて付き合う', () => {
+  const part: Part = { x: 800, y: 300, w: 60, h: 60, turn: 0 };
+  const s = scene({ pointer: part, drag: 'pull', part });
+  const goalAt = goal({ ...awake(), drag: 'pull' }, s)!;
+  const [x0, y0] = [goalAt.x, goalAt.y];
+  const at = (d: number) => awake({ x: x0 - d, y: y0 });
+  assert.equal(advance(at(WARP_FROM + 1), s, 1 / 60).mode, 'warp');
+  assert.equal(advance(at(WARP_FROM - 1), s, 1 / 60).mode, 'drag');
+  // 毛糸玉は拾いに行くので、遠くても歩く
+  const far = advance(awake({ x: 100, y: 800 }), { ...s, drag: 'carry' }, 1 / 60);
+  assert.notEqual(far.mode, 'warp');
+});
+
+test('寝床の中の猫も、遠くの部品へはワープする。近くなら跳んで出る', () => {
+  const far: Part = { x: 1200, y: 200, w: 60, h: 60, turn: 0 };
+  const frames = run(seated(), scene({ pointer: far, drag: 'wrench', part: far }), 1);
+  assert.deepEqual(modesOf(frames).slice(0, 2), ['warp', 'drag']);
+  assert.equal(frames.find((c) => c.mode === 'drag')!.inBed, false);
+  const close: Part = { x: bed.x + 200, y: bed.y - 20, w: 60, h: 60, turn: 0 };
+  assert.deepEqual(modesOf(run(seated(), scene({ pointer: close, drag: 'wrench', part: close }), 1)).slice(0, 2), ['hop', 'walk']);
+});
+
+test('ワープの途中でドラッグが終わったら、元の場所に出て座る。動きを減らす設定ではワープしない', () => {
+  const part: Part = { x: 1100, y: 300, w: 60, h: 60, turn: 0 };
+  const s = scene({ pointer: part, drag: 'pull', part });
+  const cat = awake({ x: 200, y: 700 });
+  const started = advance(cat, s, 1 / 60);
+  assert.equal(started.mode, 'warp');
+  const over = last(run(started, scene(), WARP_TIME + 0.1));
+  assert.equal(over.mode, 'sit');
+  assert.deepEqual([over.x, over.y], [cat.x, cat.y]);
+  assert.ok(run(cat, { ...s, follow: false }, 1).every((c) => c.mode === 'sit'));
+  // 縮んで消え、現れる時に大きさが戻る
+  const sizes = run(started, s, WARP_TIME).map((c) => warping(c)?.size ?? 1);
+  assert.ok(Math.min(...sizes) < 0.1 && sizes[sizes.length - 1] > 0.85);
+  assert.equal(warping(awake()), null);
+  assert.ok(WARP_TIME >= 0.22 && WARP_TIME <= 0.28);
 });

@@ -45,6 +45,27 @@ export interface Coat {
 /** 描く範囲（単位）。足もとの原点から、左右、上、下 */
 export const FRAME = { side: 92, up: 112, down: 34 };
 
+/** 瞬間移動の煙。足もとから輪になって広がり、薄れる。progress は 0〜1 */
+export function drawPuff(g: CanvasRenderingContext2D, progress: number, coat: Coat) {
+  const grow = 1 - (1 - progress) * (1 - progress);
+  g.save();
+  g.globalAlpha = Math.sin(Math.PI * progress) ** 0.6 * 0.9;
+  g.fillStyle = coat.fur;
+  g.strokeStyle = coat.ink;
+  g.lineWidth = 1.6;
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.4;
+    const r = (4 + 6 * (1 - progress)) * (0.8 + 0.4 * ((i * 5) % 3) / 2);
+    const x = Math.cos(a) * (6 + grow * 24);
+    const y = -14 + Math.sin(a) * (3 + grow * 10) - grow * 6;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+  }
+  g.restore();
+}
+
 /** 体の座標から、足もとを原点とする立体の座標へ */
 type At = (f: number, u: number, s: number) => Vec;
 

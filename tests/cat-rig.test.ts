@@ -26,7 +26,7 @@ import { BALL, KNOTS, KNOT_GAP } from '../src/lib/cat-yarn.ts';
 import { SWAT_TIME, UNIT, advance, asleep, bedtime, moved, partner, poke, wake, type Cat, type Drag, type Part, type Point, type Scene } from '../src/lib/cat.ts';
 
 const bed: Point = { x: 70, y: 780 };
-const scene = (pointer: Point | null): Scene => ({ bed, pointer, follow: true, drag: null, part: null, scale: 1, width: 1440, height: 900 });
+const scene = (pointer: Point | null): Scene => ({ bed, pointer, follow: true, touch: false, tap: null, drag: null, part: null, scale: 1, width: 1440, height: 900 });
 const cue = (over: Partial<Cue> = {}): Cue => ({ pointer: null, partner: over.pointer ?? null, part: null, peek: false, follow: true, calm: false, unit: UNIT, noisy: false, random: () => 0.5, ...over });
 const DT = 1 / 60;
 
