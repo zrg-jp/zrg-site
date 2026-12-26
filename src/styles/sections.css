@@ -290,6 +290,14 @@ input[type='text'] {
   width: 100%;
   height: 100%;
 }
+/* 実物の画像は昼用と夜用を重ねて置き、今の明るさの側だけを見せる。display ではなく visibility で隠すので、切り替えても大きさは変わらず、読み込みは先に済む */
+.orrery__view img[data-real-night],
+html[data-light="night"] .orrery__view img[data-real-day] {
+  visibility: hidden;
+}
+html[data-light="night"] .orrery__view img[data-real-night] {
+  visibility: visible;
+}
 .orrery__view canvas {
   opacity: 0;
 }
@@ -1405,6 +1413,14 @@ html:has(.shutter:modal) {
   }
 }
 @media (max-width: 1240px) {
+  /* 点線の枠を出さない幅では、右の列が空くので、スマホは見本の中央に置く */
+  .phone-bench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .phone-bench > .phone {
+    justify-self: center;
+    width: 284px;
+  }
   .phone__plan {
     display: none;
   }

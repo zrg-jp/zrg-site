@@ -23,6 +23,10 @@ npm run deploy          # cf deploy（本番へ配信）
 cf deploy --dry-run     # ビルドと配信内容の確認だけ
 ```
 
+## CI とプレビュー
+
+PR と `main` への push で、型・テスト・ビルド・`cf build` を GitHub Actions が確かめます。同じリポジトリ（Private）の PR には、Cloudflare Workers の Preview URL がコメントされます。1 回だけの設定（API トークンと GitHub Secrets）は [docs/ci-preview.md](docs/ci-preview.md) にあります。
+
 ## 直す場所
 
 | 変えたいもの | ファイル |
@@ -34,6 +38,7 @@ cf deploy --dry-run     # ビルドと配信内容の確認だけ
 | 寄り道の一覧（部品箱と作業日報） | `src/lib/detours.ts` |
 | セキュリティヘッダー | `public/_headers` |
 | 配信の設定 | `cloudflare.config.ts` |
+| CI とプレビュー | `.github/workflows/ci.yml`、`docs/ci-preview.md` |
 
 記事の先頭には次の項目を書きます。`draft: true` を足すと公開しません。
 
@@ -55,6 +60,7 @@ Work を増やすときは、`src/data/site.ts` の `works` に足し、実演�
 |---|---|---|
 | 寄り道レースの計算 | `src/lib/track.ts` | なし（純粋な計算） |
 | 寄り道レースの描画（3D と図）、壁の道具 | `src/scripts/race/` | 形を変える。鐘で衝撃を送る |
+| ゴールの鐘から最初のレールまでの筒 | `src/scripts/race/pipe.ts`、`src/lib/chute.ts` | 鐘の位置と操作パネルの高さから形を決め、球の道として渡す |
 | 区画の境目、球の道、照明 | `src/scripts/line.ts`、`src/lib/curve.ts`、`src/lib/route.ts` | 形を変える、聞く。球が届いたことを知らせる |
 | 見出しの文字 | `src/scripts/letters.ts` | 形、衝撃、照明を聞く |
 | 折れ尺 | `src/scripts/ruler.ts` | 言葉を変える。測る時に形を聞く |
@@ -70,7 +76,7 @@ Work を増やすときは、`src/data/site.ts` の `works` に足し、実演�
 
 動きは `src/scripts/ticker.ts` の 1 本のタイマーで進め、動くものがなければ止まります。隅に固定した部品箱と寝床は、押す所に重なる間だけしまいます（`src/scripts/shy.ts`）。
 
-動きを減らす設定では、球を転がす代わりに 0.1 秒ごとの位置を 1 枚で見せ、照明ははじめから全部点けます。WebGL が使えない環境では、レースを SVG で、天体模型を実物の画像で表示します。スクリプトが動かない環境でも、文章とリンクはすべて読めます。
+動きを減らす設定では、自動では球を転がさず、形を変えた時は 0.1 秒ごとの位置を 1 枚で見せ、照明ははじめから全部点けます（その旨は操作パネルに出ます）。「転がす」を押した 1 回だけは球が転がります。WebGL が使えない環境では、レースを SVG で、天体模型を実物の画像で表示します。スクリプトが動かない環境でも、文章とリンクはすべて読めます。
 
 ## 確かめる
 

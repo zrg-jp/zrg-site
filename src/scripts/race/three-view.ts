@@ -1,3 +1,4 @@
+// ADR-20261226-1609
 // ADR-20261223-0447
 import {
   AmbientLight,
@@ -37,7 +38,7 @@ import {
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { END_Y, heightAt, KNOB_X, START_Y, WIDTH, type Track } from '../../lib/track.ts';
 import { cssVar, isCalm, isNight, onLight, watchVisible } from '../env.ts';
-import { on } from '../garage.ts';
+import { name, on } from '../garage.ts';
 import { run } from '../ticker.ts';
 import type { BallState, RaceView, Scene, ToolName } from './view.ts';
 
@@ -46,10 +47,14 @@ const RAIL = 0.02;
 const GAUGE = 0.05;
 const Z_MINE = 0.62;
 const Z_STRAIGHT = 0.26;
+/** 鐘の中へ転がり込む速さ（m/秒） */
+const LEAVE_SPEED = 3;
 const RINGS = 150;
 const SIDES = 8;
+/** 手前の鐘の背中に付く、ページへ続く筒の口の横位置（m） */
+const OUTLET = WIDTH + 0.4;
 /** 画面に必ず収める範囲（m） */
-const FRAME = { left: -0.36, right: 3.4, bottom: -0.08, top: 1.72 };
+const FRAME = { left: -0.36, right: 3.44, bottom: -0.08, top: 1.72 };
 
 /** xy 平面の曲線に沿う管。つまみを動かすたびに頂点だけを書き換える */
 class RailTube {
@@ -226,17 +231,25 @@ interface Job {
   done: (() => void) | null;
 }
 
-export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): RaceView {
-  const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
+export async function createThreeView(
+  canvas: HTMLCanvasElement,
+  stage: HTMLElement,
+  nextPart: () => Promise<void>,
+): Promise<RaceView> {
+  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'low-power' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
 
+  await nextPart();
   const world = new World();
   const pmrem = new PMREMGenerator(renderer);
   // 壁の色を CSS とそろえるため、映り込みは world 全体ではなく部品の素材にだけ付ける
-  const room = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
+  const environment = new RoomEnvironment();
+  const room = pmrem.fromScene(environment, 0.03);
+  environment.dispose();
   pmrem.dispose();
+  await nextPart();
 
   const camera = new PerspectiveCamera(26, 1, 0.5, 40);
 
@@ -259,7 +272,7 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
 
   // --- 素材 ---
   const paint = (color: string, roughness = 0.38, metalness = 0) =>
-    new MeshStandardMaterial({ color, roughness, metalness, envMap: room });
+    new MeshStandardMaterial({ color, roughness, metalness, envMap: room.texture });
   const mat = {
     blue: paint('#1f45d8'),
     white: paint('#f6f7f5', 0.45),
@@ -348,6 +361,7 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
     );
   }
 
+  await nextPart();
   // --- 出発台とゴールの鐘 ---
   const gate = new Group();
   add(gate, new BoxGeometry(0.1, 0.34, 0.74), mat.ink, -0.15, 0.06, 0.37);
@@ -372,6 +386,8 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
     world.add(g);
     return { group: g, shake: 0 };
   });
+  // 手前の鐘の背中から、ページへ続く筒の口までをつなぐ短い管
+  add(world, new CylinderGeometry(0.09, 0.075, 0.09, 32).rotateZ(-Math.PI / 2), mat.brass, OUTLET - 0.065, END_Y + BALL, Z_MINE);
 
   // --- 球と、0.1 秒ごとの残像 ---
   const ballGeometry = new SphereGeometry(BALL, 48, 32);
@@ -403,6 +419,7 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
   const ghost = new Ribbon(mat.tape);
   world.add(ghost.mesh);
 
+  await nextPart();
   // --- 壁に掛けた道具。ポインターが触れると揺れ、名札を押すとレールの所へ飛んで行く ---
   const swingers: Swinger[] = [];
   const hang = (x: number, y: number, build: (g: Group) => void) => {
@@ -434,9 +451,9 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
   const toolbox: Record<ToolName, { swinger: Swinger; tag: Vector3 }> = {
     // 名札は、つまみの上下する範囲（横位置 0.2・0.7・1.35・2.2 の帯）の外、模型の左の余白に縦に並べる。
     // つまみを下限 6 cm や急降下の形にしても、札がつまみを覆わない
-    tape: { swinger: swingers[1], tag: new Vector3(-0.34, 0.8, 0.14) },
+    tape: { swinger: swingers[1], tag: new Vector3(-0.34, 0.84, 0.14) },
     spanner: { swinger: swingers[0], tag: new Vector3(-0.34, 0.48, 0.14) },
-    driver: { swinger: swingers[2], tag: new Vector3(-0.34, 0.16, 0.14) },
+    driver: { swinger: swingers[2], tag: new Vector3(-0.34, 0.12, 0.14) },
   };
   let job: Job | null = null;
 
@@ -456,14 +473,42 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
   lamp.position.set(0.8, 1.56, 0);
   world.add(lamp);
 
+  // 球の模様を含むプログラムも、初回の描画より先にリンクを始める。
+  await nextPart();
+  let skin = name.mark;
+  let gold = 'gold' in document.documentElement.dataset;
+  try {
+    mat.mine.map = ballSkin(skin, gold);
+    key.castShadow = !isNight();
+    lampLight.castShadow = isNight();
+    if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+      await renderer.compileAsync(world, camera);
+    } else {
+      // 完了を非同期で照会できない端末でも、リンクの開始と最初の描画を別のタスクにする
+      renderer.compile(world, camera);
+    }
+    await nextPart();
+    if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost');
+  } catch (error) {
+    room.dispose();
+    mat.mine.map?.dispose();
+    wallMaterial.map?.dispose();
+    renderer.dispose();
+    throw error;
+  }
+
   // --- 明るさ ---
+  const walls = {
+    bent: { day: cssVar('--wall-day'), night: cssVar('--wall-night') },
+    straight: { day: cssVar('--wall-straight-day'), night: cssVar('--wall-straight-night') },
+  };
   const wallColor = new Color();
   const wallGoal = new Color();
   const railGoal = new Color();
   const applyLight = () => {
     const night = isNight();
     const plain = document.documentElement.dataset.shape === 'straight';
-    wallColor.set(cssVar('--c-wall'));
+    wallColor.set(walls[plain ? 'straight' : 'bent'][night ? 'night' : 'day']);
     wallGoal.copy(wallColor);
     if (night) wallGoal.lerp(new Color('#5c6f96'), 0.35);
     // まっすぐな間は、レールからも色が抜ける
@@ -493,8 +538,12 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
     invalidate(true);
   };
   const paintBall = (letter: string) => {
+    const nextGold = 'gold' in document.documentElement.dataset;
+    if (skin === letter && gold === nextGold) return;
+    skin = letter;
+    gold = nextGold;
     mat.mine.map?.dispose();
-    mat.mine.map = ballSkin(letter, 'gold' in document.documentElement.dataset);
+    mat.mine.map = ballSkin(letter, gold);
     mat.mine.needsUpdate = true;
     invalidate();
   };
@@ -540,8 +589,10 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
     if (!box.width || !box.height) return;
     size = { width: box.width, height: box.height };
     stageBox = { left: s.left - box.left, top: s.top - box.top, width: s.width, height: s.height };
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
-    renderer.setSize(size.width, size.height, false);
+    const ratio = Math.min(devicePixelRatio, 1.75);
+    if (renderer.getPixelRatio() !== ratio || canvas.width !== Math.floor(box.width * ratio) || canvas.height !== Math.floor(box.height * ratio)) {
+      renderer.setDrawingBufferSize(box.width, box.height, ratio);
+    }
     frameCamera();
     onFrame?.();
     invalidate();
@@ -587,15 +638,13 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
       if (job.time >= 1.15) job = null;
     }
     if (leaving) {
-      // 鐘を鳴らした球は、右の筒へ飛び込んでページへ落ちていく
-      leaving.vy -= 9.8 * dt;
-      mineBall.position.x += leaving.vx * dt;
-      mineBall.position.y += leaving.vy * dt;
-      mineBall.rotation.z -= (leaving.vx * dt) / BALL;
+      // 鐘を鳴らした球は、そのまま鐘の中へ転がり込む
+      mineBall.position.x += LEAVE_SPEED * dt;
+      mineBall.rotation.z -= (LEAVE_SPEED * dt) / BALL;
       moving = shadows = true;
-      if (mineBall.position.y < -1.2) {
+      if (mineBall.position.x > WIDTH + 0.2) {
         mineBall.visible = false;
-        leaving = null;
+        leaving = false;
       }
     }
     for (const s of swingers) {
@@ -626,7 +675,7 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
     dirty = false;
     return moving && visible.visible;
   }
-  let leaving: { vx: number; vy: number } | null = null;
+  let leaving = false;
 
   /** 色を目標へ寄せる。まだ離れていれば true */
   function fade(color: Color, goal: Color, k: number): boolean {
@@ -734,6 +783,7 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
       top: ((1 - v.y) / 2) * size.height - stageBox.top,
     };
   };
+  let firstFrame = true;
   const view: RaceView = {
     update(scene: Scene) {
       if (scene.straight !== straightNow) {
@@ -753,7 +803,7 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
         if (ghostNow) ghost.shape(ghostNow);
       }
       if (scene.mineBall.x < WIDTH) {
-        leaving = null;
+        leaving = false;
         mineBall.visible = true;
       }
       if (!leaving && mineBall.visible) placeBall(mineBall, scene.mineBall, scene.mine, Z_MINE);
@@ -761,9 +811,15 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
       placeTrail(mineTrail, scene.mineTrail, Z_MINE);
       placeTrail(straightTrail, scene.straightTrail, Z_STRAIGHT);
       invalidate(true);
+      // 図を隠す時点で、最新の形の最初の 1 枚を描いておく
+      if (firstFrame) {
+        firstFrame = false;
+        tick(0, performance.now());
+      }
     },
     project: (x, y) => toStage(x, y - 0.045, Z_MINE + 0.17),
     toolAt: (tool) => toStage(...toolbox[tool].tag.toArray()),
+    outlet: () => toStage(OUTLET, END_Y + BALL, Z_MINE),
     ring(which) {
       bells[which].shake = isCalm() ? 0 : 1;
       invalidate(true);
@@ -789,7 +845,7 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
     },
     leave() {
       if (isCalm()) return;
-      leaving = { vx: 1.9, vy: 1.5 };
+      leaving = true;
       invalidate(true);
     },
     mark: paintBall,
@@ -808,13 +864,31 @@ export function createThreeView(canvas: HTMLCanvasElement, stage: HTMLElement): 
   let plainNow = document.documentElement.dataset.shape;
   onFrame = () => canvas.dispatchEvent(new CustomEvent('race:frame'));
 
-  new ResizeObserver(resize).observe(canvas);
-  new ResizeObserver(resize).observe(stage);
+  const sizes = new ResizeObserver(resize);
+  sizes.observe(canvas);
+  sizes.observe(stage);
   onLight(applyLight);
   resize();
   applyLight();
   wallMaterial.color.copy(wallGoal);
   mat.blue.color.copy(railGoal);
   canvas.addEventListener('webglcontextlost', () => canvas.dispatchEvent(new CustomEvent('race:lost')));
+  // 昼と夜で影を落とす光源が違う。最初の表示後、もう一方のプログラムだけ用意する。
+  const prepareLight = () => {
+    if (!visible.visible || renderer.getContext().isContextLost()) return;
+    const night = isNight();
+    try {
+      key.castShadow = night;
+      lampLight.castShadow = !night;
+      renderer.compile(world, camera);
+    } finally {
+      key.castShadow = !night;
+      lampLight.castShadow = night;
+    }
+  };
+  requestAnimationFrame(() => {
+    if (window.requestIdleCallback) window.requestIdleCallback(prepareLight, { timeout: 1500 });
+    else setTimeout(prepareLight, 100);
+  });
   return view;
 }

@@ -1,8 +1,8 @@
 /* --- 寄り道レース --- */
 .race {
   position: relative;
-  isolation: isolate;
-  overflow: clip;
+  /* 球（.ball）と筒の前後を決めるため、この区画は層を作らない。筒は球より手前、操作パネルは球より奥に置く */
+  overflow-x: clip;
   display: grid;
   grid-template: 'head' auto 'stage' minmax(0, 1fr) 'panel' auto / minmax(0, 1fr);
   /* 次の区画のレールと、そこで待つ球が少し見える高さ */
@@ -14,7 +14,7 @@
 .race__canvas {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: 0;
   width: 100%;
   height: 100%;
   opacity: 0;
@@ -51,7 +51,8 @@
   grid-area: stage;
   position: relative;
   /* 下に余白を取り、下限 6 cm のつまみの矢印が操作パネルに掛からないようにする */
-  margin: 24px calc(var(--gutter) * 0.6) 68px;
+  /* 右は、鐘から出た筒が曲がって落ちる幅を空ける */
+  margin: 24px calc(var(--lane) / 2 + 56px) 68px calc(var(--gutter) * 0.6);
 }
 .race__stage > svg {
   width: 100%;
@@ -158,10 +159,10 @@
 }
 /* まだ誰も触っていない間は、矢印を小さく動かして誘う */
 .race:not([data-touched]) .race__knob:not(:hover) i::before {
-  animation: nudge-up 0.8s ease-in-out infinite alternate;
+  animation: nudge-up 0.8s ease-in-out 4 alternate;
 }
 .race:not([data-touched]) .race__knob:not(:hover) i::after {
-  animation: nudge-down 0.8s ease-in-out infinite alternate;
+  animation: nudge-down 0.8s ease-in-out 4 alternate;
 }
 @keyframes nudge-up {
   to {
@@ -238,11 +239,52 @@ html:not(.js) .race__panel > :not(noscript) {
   background: var(--c-paper);
   color: var(--ink);
 }
-.race__panel > .tube {
-  top: -96px;
-  bottom: 0;
-  right: calc((var(--lane) - var(--tube)) / 2);
-  border-radius: 8px 8px 0 0;
+/* 鐘から最初のレールまでの筒。枠の右端を落ちる線、下端をレールの入口（lib/curve.ts の EDGE_TOP）に合わせ、形は race/pipe.ts が決める */
+.race__pipe {
+  position: absolute;
+  /* 球（z-index: 5）より手前。クリックは通す */
+  z-index: 6;
+  top: 0;
+  left: 0;
+  width: calc(100% - var(--lane) / 2);
+  height: calc(100% + var(--edge) * 0.1 - var(--pipe-gap));
+  overflow: visible;
+  fill: none;
+  stroke-width: var(--tube);
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+html:not(.js) .race__pipe {
+  display: none;
+}
+.pipe__shadow {
+  stroke: var(--shade);
+  translate: 10px 20px;
+  opacity: 0.6;
+  filter: blur(5px);
+}
+.pipe__glass {
+  stroke: rgb(70 80 92 / 0.16);
+}
+.pipe__dim {
+  stroke: rgb(10 14 20 / 0.08);
+  stroke-width: 8px;
+}
+.pipe__ring {
+  stroke: rgb(255 255 255 / 0.55);
+}
+.pipe__shine {
+  stroke: rgb(255 255 255 / 0.5);
+  stroke-width: 3px;
+  stroke-linecap: round;
+}
+.pipe__wall {
+  stroke: rgb(255 255 255 / 0.5);
+  stroke-width: 2px;
+}
+.pipe__cap {
+  fill: url('#pipe-cap');
+  stroke: none;
 }
 .race__go {
   grid-row: span 2;
@@ -443,7 +485,7 @@ html:not(.js) .race__panel > :not(noscript) {
   }
   .race__stage {
     /* 上限まで上げたつまみの矢印が、見出し・副文に掛からない余白 */
-    margin: 20px 8px 0;
+    margin: 20px calc(var(--lane) / 2 + 26px) 0 8px;
   }
   .race__knob {
     left: -26px;
@@ -484,10 +526,7 @@ html:not(.js) .race__panel > :not(noscript) {
     gap: 12px;
     padding: 18px calc(var(--lane) + 8px) 22px var(--gutter);
   }
-  .race__panel > .tube {
-    top: -150px;
-  }
-  .race__panel > :not(.tube) {
+  .race__panel > :not([hidden]) {
     grid-column: 1;
     grid-row: auto;
     justify-self: stretch;

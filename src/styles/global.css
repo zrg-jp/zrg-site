@@ -8,7 +8,12 @@
 /* --- 色。区画（.zone）ごとの色は、いちばん下の data-zone で選ぶ --- */
 :root {
   color-scheme: light;
-  --c-wall: #ffc420;
+  /* 3D の壁も初期化時に 4 色を読み、切替時にスタイルの再計算を待たずに済むようにする */
+  --wall-day: #ffc420;
+  --wall-night: #1b2a45;
+  --wall-straight-day: #d3d7da;
+  --wall-straight-night: #24282d;
+  --c-wall: var(--wall-day);
   --c-floor: #e9ecee;
   --c-booth: #16181b;
   --c-blue: #1f45d8;
@@ -41,6 +46,8 @@
   --head: 60px;
   --ball: 34px;
   --tube: 44px;
+  /* 筒の下端からレールまで。球 1 個ぶんが通る（lib/chute.ts の PIPE_GAP と同じ） */
+  --pipe-gap: 54px;
   /* 球が落ちる筒の通り道 */
   --lane: max(52px, var(--gutter));
   --edge: clamp(120px, 13vw, 190px);
@@ -52,7 +59,7 @@
 }
 :root[data-light='night'] {
   color-scheme: dark;
-  --c-wall: #1b2a45;
+  --c-wall: var(--wall-night);
   --c-floor: #10151d;
   --c-booth: #07090d;
   --c-blue: #14297f;
@@ -77,7 +84,7 @@
 }
 /* レールをまっすぐにしている間は、色も抜ける。赤いつまみだけが残る */
 :root[data-shape='straight'] {
-  --c-wall: #d3d7da;
+  --c-wall: var(--wall-straight-day);
   --c-booth: #33373c;
   --c-blue: #4d555d;
   --c-teal: #4d555d;
@@ -85,7 +92,7 @@
   --rail: #8d979e;
 }
 :root[data-shape='straight'][data-light='night'] {
-  --c-wall: #24282d;
+  --c-wall: var(--wall-straight-night);
   --c-booth: #0b0c0e;
   --c-blue: #2a2f35;
   --c-teal: #2a2f35;
@@ -655,11 +662,13 @@ html.js .nojs-only {
 .is-near .peg--cap {
   stroke-width: 15px;
 }
-/* 透明な筒。球はこの中を落ちて、次の境目へ出る */
+/* 透明な筒。球はこの中を落ちて、次の境目へ出る。下の口は、次の境目のレールの始まり（lib/curve.ts の EDGE_TOP）に載せる */
 .tube {
   position: absolute;
+  /* 球（z-index: 5）より手前。クリックは通す */
+  z-index: 6;
   top: calc(var(--edge) * 0.72);
-  bottom: 40px;
+  bottom: calc(var(--edge) * -0.1);
   width: var(--tube);
   border: 2px solid rgb(255 255 255 / 0.5);
   border-width: 0 2px;
@@ -670,13 +679,19 @@ html.js .nojs-only {
     linear-gradient(90deg, rgb(10 14 20 / 0.2), rgb(120 132 142 / 0.14) 35%, rgb(10 14 20 / 0.24));
   pointer-events: none;
 }
-.tube::before {
+.tube::before,
+.tube::after {
   content: '';
   position: absolute;
   inset: -4px -6px auto;
   height: 12px;
   border-radius: 6px;
   background: linear-gradient(90deg, #8d979e, #eef1f3 40%, #8d979e);
+}
+/* 下の口は、レールの丸い端と枕木が隠れる高さにする */
+.tube::after {
+  inset: auto -6px -6px;
+  height: 16px;
 }
 [data-lane='left'] > .tube {
   left: calc((var(--lane) - var(--tube)) / 2);
@@ -706,25 +721,31 @@ html.js .nojs-only {
 }
 /* 山の上で、いまにも転がりそうに揺れて待つ */
 .ball.is-waiting {
-  animation: sway 0.9s ease-in-out infinite alternate;
+  animation: sway 1.8s ease-in-out 2;
 }
 .ball.is-waiting i {
-  animation: tilt 0.9s ease-in-out infinite alternate;
+  animation: tilt 1.8s ease-in-out 2;
   animation-composition: add;
 }
 @keyframes sway {
-  from {
+  0%, 100% {
+    translate: 0 0;
+  }
+  25% {
     translate: -5px 1px;
   }
-  to {
+  75% {
     translate: 5px 1px;
   }
 }
 @keyframes tilt {
-  from {
+  0%, 100% {
+    rotate: 0rad;
+  }
+  25% {
     rotate: -0.3rad;
   }
-  to {
+  75% {
     rotate: 0.3rad;
   }
 }
@@ -968,6 +989,13 @@ html:not(.js) .parts {
   --link: var(--ink);
 }
 
+/* 名前とメニューが 1 行に入らない幅では、名前を印だけにする */
+@media (max-width: 860px) {
+  .brand span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
 @media (max-width: 760px) {
   :root {
     --head: 54px;
@@ -983,10 +1011,6 @@ html:not(.js) .parts {
   }
   .brand {
     margin-right: 2px;
-  }
-  .brand span {
-    position: absolute;
-    clip-path: inset(50%);
   }
   .brand svg {
     width: 30px;

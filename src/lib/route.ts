@@ -44,8 +44,6 @@ export class Route {
         to: Math.max(...ys) + extra,
       });
     }
-    const tail = this.spans[this.spans.length - 1];
-    if (tail) tail.to = Math.max(tail.to, end);
     // 落ちる区間は、前後の境目に挟まれた残りを受け持つ。境目どうしが近い時は真ん中で分ける
     const s = this.spans;
     for (let i = 0; i < s.length; i++) {
@@ -58,6 +56,25 @@ export class Route {
           if (s[i - 1]) s[i - 1].to = middle;
           if (s[i + 1]) s[i + 1].from = middle;
         }
+      }
+    }
+    // どの区間も end（読める最後の高さ）を超えない。超えると、ページの一番下まで来ても球が最後のレールの途中で止まる。
+    // 最後が落ちる区間（箱へ）なら、手前のレールを少し早く終えて、その区間の分を残す
+    const tail = s[s.length - 1];
+    if (tail && end > 0) {
+      const before = s[s.length - 2];
+      if (tail.kind === 'drop' && before) {
+        const room = Math.min(pad, Math.max(end - before.from, 0) / 2);
+        before.to = Math.max(Math.min(before.to, end - room), before.from);
+        tail.from = before.to;
+      }
+      tail.to = Math.max(end, tail.from);
+      // end が手前の区間より上にある（極端に高い画面や短いページ）時は、後ろから順に end の下へ詰める。どの区間も from <= to <= end になる
+      let limit = end;
+      for (let i = s.length - 1; i >= 0; i--) {
+        s[i].to = Math.min(s[i].to, limit);
+        s[i].from = Math.min(s[i].from, s[i].to);
+        limit = s[i].from;
       }
     }
   }

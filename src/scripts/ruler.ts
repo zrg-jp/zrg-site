@@ -21,6 +21,7 @@ export function start(root: HTMLElement) {
   const fold = need<HTMLInputElement>(root, '#ruler-fold');
   const measureButton = need<HTMLButtonElement>(root, '[data-measure]');
   const note = need<HTMLElement>(root, '[data-ruler-note]');
+  const defaultNote = note.textContent;
   const readPath = need<HTMLElement>(root, '[data-path]');
   const readGap = need<HTMLElement>(root, '[data-gap]');
   const readRate = need<HTMLElement>(root, '[data-rate]');
@@ -38,6 +39,9 @@ export function start(root: HTMLElement) {
   let held: { index: number; along: number; to: Point } | null = null;
   /** レールの上に載せて測っている間 */
   let measuring = false;
+  // 手を離した後も動くので、最初のサイズ変更までは現在の形を使う。
+  let bent: 'live' | { points: Point[]; width: number; height: number; unit: number } | null = null;
+  let beforeMeasure: { points: Point[]; unit: number; restoreUntil?: number } | null = null;
   // 球が届くまでは、たたんだまま置いておく
   let asleep = !isCalm() && !('live' in zone.dataset);
   const visible = watchVisible(canvas, (v) => v && wake());
@@ -117,9 +121,24 @@ export function start(root: HTMLElement) {
   function rebuild(jump: boolean) {
     letters = split(input.value.trim());
     if (!letters.length) letters = ['寄', 'り', '道'];
-    const full = Math.min(190, Math.max(64, (width * 1.7) / letters.length), height * 0.58);
-    unitGoal = full;
-    goal = measuring ? alongRail() : folded();
+    if (jump && bent && bent !== 'live') {
+      // 回転のたびに縮み続けないよう、曲げたときの枠を基準に縦横同じ比率で移す。
+      const saved = bent;
+      const scale = Math.min(width / saved.width, height / saved.height);
+      unitGoal = saved.unit * scale;
+      goal = saved.points.map(({ x, y }) => ({
+        x: x * scale + (width - saved.width * scale) / 2,
+        y: y * scale + (height - saved.height * scale) / 2,
+      }));
+      if (measuring) {
+        beforeMeasure = { points: goal, unit: unitGoal };
+        goal = alongRail();
+      } else beforeMeasure = null;
+    } else {
+      if (jump || beforeMeasure?.points.length !== letters.length + 1) beforeMeasure = null;
+      unitGoal = Math.min(190, Math.max(64, (width * 1.7) / letters.length), height * 0.58);
+      goal = measuring ? alongRail() : folded();
+    }
     if (jump || joints.length !== goal.length) {
       unit = unitGoal;
       joints = goal.map((p) => ({ ...p, px: p.x, py: p.y }));
@@ -143,7 +162,7 @@ export function start(root: HTMLElement) {
   }
 
   /** 節の長さを守る。両端から交互に少しずつ直すと、曲がりが自然に伝わる */
-  function keepLengths() {
+  function solveLengths(constrain?: () => void) {
     for (let n = 0; n < 14; n++) {
       for (let k = 0; k < joints.length - 1; k++) {
         const i = n % 2 ? joints.length - 2 - k : k;
@@ -158,17 +177,44 @@ export function start(root: HTMLElement) {
         b.x -= dx * fix;
         b.y -= dy * fix;
       }
-      if (held) pin();
+      constrain?.();
     }
+  }
+  function keepLengths() {
+    solveLengths(held ? pin : undefined);
+    if (!held) return;
+    // 節の長さや折れ方を変えずに、はみ出した分だけ尺全体を戻す
+    const edge = unit * 0.2;
+    const shift = (axis: 'x' | 'y', size: number) => {
+      const positions = joints.map((p) => p[axis]);
+      const lo = edge - Math.min(...positions);
+      const hi = size - edge - Math.max(...positions);
+      return lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, 0));
+    };
+    const dx = shift('x', width);
+    const dy = shift('y', height);
+    for (const p of joints) {
+      p.x += dx;
+      p.y += dy;
+    }
+    // 指よりも枠を優先して、移動だけでは収まらない節を曲げる
+    solveLengths(() => joints.forEach(keepInside));
+  }
+  function keepInside(p: Joint) {
+    const edge = unit * 0.2;
+    p.x = Math.min(Math.max(p.x, edge), width - edge);
+    p.y = Math.min(Math.max(p.y, edge), height - edge);
   }
   function pin() {
     const a = joints[held!.index];
     const b = joints[held!.index + 1];
     const dx = held!.to.x - (a.x + (b.x - a.x) * held!.along);
     const dy = held!.to.y - (a.y + (b.y - a.y) * held!.along);
+    // 指が大きく動いても、長さを直す前に隣の蝶番を追い越さない
+    const fraction = Math.min(1, unit / 4 / Math.hypot(dx, dy));
     for (const p of [a, b]) {
-      p.x += dx;
-      p.y += dy;
+      p.x += dx * fraction;
+      p.y += dy * fraction;
     }
   }
 
@@ -180,6 +226,7 @@ export function start(root: HTMLElement) {
         joints = goal.map((p) => ({ ...p, px: p.x, py: p.y }));
         goal = null;
         if (measuring) tellMeasure();
+        else beforeMeasure = null;
       } else if (held) {
         pin();
         keepLengths();
@@ -204,21 +251,21 @@ export function start(root: HTMLElement) {
           p.y += (goal[i].y - p.y) * 150 * h * h;
         }
         // 自由に動かしている間だけ、画面の外へ出たら縁で跳ね返る。目標へ向かう間は、目標の位置を優先する
-        if (goal) return;
-        const edge = unit * 0.2;
-        if (p.x < edge || p.x > width - edge) p.x = Math.min(Math.max(p.x, edge), width - edge);
-        if (p.y < edge || p.y > height - edge) p.y = Math.min(Math.max(p.y, edge), height - edge);
+        if (!goal) keepInside(p);
       });
       keepLengths();
       for (const p of joints) fastest = Math.max(fastest, Math.hypot(p.x - p.px, p.y - p.py) / Math.max(h, 0.001));
     }
     if (goal) {
       const far = Math.max(...joints.map((p, i) => Math.hypot(goal![i].x - p.x, goal![i].y - p.y)));
-      if (far < 0.6 && fastest < 12) {
+      // 大きく曲げた形では長さの補正と引き戻す力が釣り合うことがある。最後は保存位置に揃える。
+      const deadline = beforeMeasure?.points === goal ? beforeMeasure.restoreUntil : undefined;
+      if ((far < 0.6 && fastest < 12) || (deadline !== undefined && performance.now() >= deadline)) {
         joints = goal.map((p) => ({ ...p, px: p.x, py: p.y }));
         unit = unitGoal;
         goal = null;
         if (measuring) tellMeasure();
+        else beforeMeasure = null;
         return false;
       }
       return true;
@@ -351,10 +398,15 @@ export function start(root: HTMLElement) {
     }
     return target;
   };
+  const setMeasuring = (active: boolean) => {
+    measuring = active;
+    measureButton.textContent = measuring ? '元の形に戻す' : 'レールを測る';
+    note.textContent = measuring ? 'いまの青いレールに載せています' : defaultNote;
+  };
   const stopMeasuring = () => {
     if (!measuring) return;
-    measuring = false;
-    measureButton.textContent = 'レールを測る';
+    setMeasuring(false);
+    beforeMeasure = null;
   };
 
   // 尺に触れたときだけスクロールを止める。余白ではページがそのまま動く
@@ -365,6 +417,9 @@ export function start(root: HTMLElement) {
     if (!target) return;
     canvas.setPointerCapture(e.pointerId);
     stopMeasuring();
+    asleep = false;
+    beforeMeasure = null;
+    bent = 'live';
     goal = null;
     held = { ...target, to: p };
     canvas.style.cursor = 'grabbing';
@@ -395,25 +450,35 @@ export function start(root: HTMLElement) {
 
   input.value = name.words;
   input.addEventListener('input', () => {
+    bent = null;
     name.set(input.value);
     if (name.words !== FIRST_WORDS) find('ruler');
     rebuild(false);
   });
   input.addEventListener('change', () => name.own && log(`折れ尺に「${name.own}」と書いた`));
   fold.addEventListener('input', () => {
+    bent = null;
     stopMeasuring();
     asleep = false;
     rebuild(false);
     find('ruler');
   });
   measureButton.addEventListener('click', () => {
-    measuring = !measuring;
+    if (!measuring) {
+      beforeMeasure = goal
+        ? { points: goal, unit: unitGoal }
+        : { points: joints.map(({ x, y }) => ({ x, y })), unit };
+    }
+    setMeasuring(!measuring);
     asleep = false;
-    measureButton.textContent = measuring ? '元の形に戻す' : 'レールを測る';
-    note.textContent = measuring
-      ? 'いまの青いレールに載せています'
-      : '書いた言葉はこのページのどこかに紛れ込みます';
-    rebuild(false);
+    if (!measuring && beforeMeasure) {
+      goal = beforeMeasure.points;
+      unitGoal = beforeMeasure.unit;
+      beforeMeasure.restoreUntil = performance.now() + 1500;
+      wake();
+    } else {
+      rebuild(false);
+    }
     find('ruler');
     if (measuring) log(`折れ尺でレールを測った（${shape.detour.toFixed(2)} 倍）`);
   });
@@ -446,7 +511,13 @@ export function start(root: HTMLElement) {
 
   new ResizeObserver(() => {
     const box = canvas.getBoundingClientRect();
+    if (!box.width || !box.height) return;
     if (Math.abs(box.width - width) < 1 && Math.abs(box.height - height) < 1) return;
+    if (held) drop();
+    if (bent === 'live') {
+      const saved = beforeMeasure ?? { points: joints, unit };
+      bent = { points: saved.points, unit: saved.unit, width, height };
+    }
     width = box.width;
     height = box.height;
     canvas.width = Math.round(width * devicePixelRatio);

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { beside, chutePath, fromEnd, lengthOf } from '../src/lib/chute.ts';
 import { bow, edgePoints, knobsFromText, pitch, sag, trackFromText } from '../src/lib/curve.ts';
 import { detours } from '../src/lib/detours.ts';
 import { TRAIN } from '../src/lib/gears.ts';
@@ -71,6 +72,43 @@ test('読み進めるほど、球は道の先へ進む。区画が近すぎて�
     }
     const end = route.at(route.to);
     assert.deepEqual([Math.round(end.x), Math.round(end.y)], [1000, 300 + gap]);
+  }
+});
+
+test('最後のレールの高さが end に近くても、末尾の区間まで end 以内に収まり、end で箱へ着く', () => {
+  // 最後のレールの下端 + pad が、ページの終わり（end）を超える形
+  for (const end of [310, 330, 400, 500]) {
+    const a = edge(100, false);
+    const b = edge(200, true);
+    const box = [b.points[10], { x: 1100, y: b.points[10].y + 24 }, { x: 1200, y: b.points[10].y + 40 }];
+    const route = new Route([a, { kind: 'drop', points: [a.points[10], b.points[0]] }, b, { kind: 'drop', points: box }], 140, end);
+    for (const s of route.spans) assert.ok(s.to <= end + 1e-9 && s.from <= s.to, `end ${end}`);
+    assert.equal(route.to, end);
+    // ページの一番下で読める高さ（end 以下）でも、箱の口まで着く
+    const last = route.at(end);
+    assert.deepEqual([last.x, last.y], [1200, b.points[10].y + 40], `end ${end}`);
+    assert.equal(last.leg, route.spans.length - 1);
+    // 最後のレールは、末尾の区間の前に走り切る
+    const rail = route.spans[route.spans.length - 2];
+    assert.ok(route.at(rail.to).leg >= route.spans.length - 2);
+  }
+});
+
+test('end が最後のレールの始まりより上にある極端な場合も、全区間が end 以内に収まり、end で箱へ着く', () => {
+  for (const end of [250, 150, 60, 10]) {
+    const a = edge(100, false);
+    const b = edge(200, true);
+    const box = [b.points[10], { x: 1200, y: b.points[10].y + 40 }];
+    const route = new Route([a, { kind: 'drop', points: [a.points[10], b.points[0]] }, b, { kind: 'drop', points: box }], 140, end);
+    let last = -Infinity;
+    for (const s of route.spans) {
+      assert.ok(s.from <= s.to && s.to <= end + 1e-9 && s.from >= last - 1e-9, `end ${end}`);
+      last = s.to;
+    }
+    const p = route.at(end);
+    assert.equal(p.leg, route.spans.length - 1);
+    assert.deepEqual([p.x, p.y], [1200, b.points[10].y + 40], `end ${end}`);
+    for (let q = route.from; q <= end; q += 7) assert.ok(Number.isFinite(route.at(q).x), `end ${end} q ${q}`);
   }
 });
 
@@ -286,5 +324,48 @@ test('ADR-20261223-2232: 日本語文言の文体・句点・表記が役割ご�
   for (const d of detours) {
     assert.ok(!d.todo.includes('。') && !d.done.includes('。'), `${d.id}: 寄り道項目に句点`);
     assert.ok(/(?:た|だ)$/.test(d.done) && !/てみた$/.test(d.done), `${d.id}: 寄り道記録の文末不統一「${d.done}」`);
+  }
+});
+
+test('ゴールの筒は、どの画面でも口から出口まで下り続け、曲がりが折れない', () => {
+  // [口の x, 口の y, 落ちる線の x, 出口の y, 操作パネルの上端, 太さ]
+  for (const [x, y, to, bottom, floor, width] of [
+    [1016, 430, 1404, 783, 577, 44],
+    [738, 330, 998, 645, 453, 44],
+    [796, 310, 1248, 610, 412, 44],
+    [342, 398, 368, 974, 541, 32],
+    [360, 398, 368, 974, 541, 32],
+  ]) {
+    const { points, fall } = chutePath({ x, y }, to, bottom, width * 1.9, floor);
+    assert.deepEqual(points[0], { x, y });
+    assert.ok(Math.abs(points[points.length - 1].x - to) < 1e-6 && points[points.length - 1].y === bottom);
+    points.forEach((p, i) => i && assert.ok(p.y > points[i - 1].y && p.x > points[i - 1].x - 1e-6, `${i}`));
+    assert.ok(points[fall].y <= floor, '曲がりは操作パネルの上で終わる');
+    // 1 か所で急に折れない
+    for (let i = 1; i < points.length - 1; i++) {
+      const a = Math.atan2(points[i].y - points[i - 1].y, points[i].x - points[i - 1].x);
+      const b = Math.atan2(points[i + 1].y - points[i].y, points[i + 1].x - points[i].x);
+      assert.ok(Math.abs(b - a) < 0.1, `${i}: ${b - a}`);
+    }
+  }
+});
+
+test('筒の壁は中心線から同じだけ離れ、道のりを戻ると口に着く', () => {
+  const { points } = chutePath({ x: 100, y: 100 }, 500, 600, 84);
+  const wall = beside(points, 22);
+  wall.forEach((p, i) => assert.ok(Math.abs(Math.hypot(p.x - points[i].x, p.y - points[i].y) - 22) < 1e-6));
+  const back = fromEnd(points, lengthOf(points));
+  assert.ok(Math.hypot(back.x - 100, back.y - 100) < 1e-6);
+  const end = fromEnd(points, 0);
+  assert.deepEqual([end.x, end.y, end.dx, end.dy], [500, 600, 0, 1]);
+});
+
+test('待機中の球とつまみの矢印は数回動いた後に止まる', () => {
+  for (const [file, names] of [['global', ['sway', 'tilt']], ['race', ['nudge-up', 'nudge-down']]] as const) {
+    const css = readFileSync(new URL(`../src/styles/${file}.css`, import.meta.url), 'utf8');
+    for (const name of names) {
+      const animation = css.match(new RegExp(`animation: ${name} ([^;]+);`))?.[1];
+      assert.ok(animation && !animation.includes('infinite'), name);
+    }
   }
 });
