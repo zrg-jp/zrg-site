@@ -2208,7 +2208,7 @@ async function catDrag(t) {
   const knob = page.locator('[data-knob]').nth(2);
   const before = await knob.getAttribute('aria-valuenow');
   const k = middle(await knob.boundingBox());
-  await drag('knob', k, { x: k.x, y: k.y + 60 }, 'push');
+  await drag('knob', k, { x: k.x, y: k.y + 60 }, 'pull');
   t.ok('knob: レールはそのまま曲がる', (await knob.getAttribute('aria-valuenow')) !== before);
 
   // 本文の文字の選択。毛糸玉をくわえ、離すとしまう
@@ -2238,9 +2238,13 @@ async function catDrag(t) {
   // 境目のつまみ
   await t.show('#work-dsh-mobile-ui .edge', 200);
   const peg = middle(await page.locator('#work-dsh-mobile-ui [data-peg]').nth(1).evaluate((e) => e.getBoundingClientRect().toJSON()));
-  // 乗せた時の見た目の印が付いていなくても、つまみをつかめていれば、レンチで押す
+  // 乗せた時の見た目の印が付いていなくても、つまみをつかめていれば、レンチで引っ張る
   const unmark = () => page.locator('#work-dsh-mobile-ui .edge').first().evaluate((e) => e.classList.remove('is-held'));
-  await drag('edge', peg, { x: peg.x, y: peg.y + 40 }, 'push', undefined, unmark);
+  await drag('edge', peg, { x: peg.x, y: peg.y + 40 }, 'pull', async () => {
+    // 下へ引くので、猫は真横より下側へ回り込み、来た側（左右）は替えない
+    const at = await cat.feet(page);
+    t.ok('edge: 下へ引く時は、つまみより下側へ回り込み、来た側のまま引っ張る', at.y - (peg.y + 40) > 26 && Math.abs(at.x - peg.x) < 110, JSON.stringify(at));
+  }, unmark);
   // つまみのない余白では、毛糸玉
   const gap = await page.locator('#work-dsh-mobile-ui .edge').first().boundingBox();
   await drag('edgeGap', { x: gap.x + gap.width / 2, y: gap.y + gap.height - 6 }, { x: gap.x + gap.width / 2 + 80, y: gap.y + gap.height - 6 }, 'carry');
@@ -2300,7 +2304,7 @@ async function catDrag(t) {
   const front = () => page.locator('[data-cat]').evaluate((e) => e.matches(':popover-open'));
   t.ok('シャッターが開いている間は、猫は最前面に出ない', !(await front()));
   const pull = await center('[data-pull]');
-  await drag('pull', pull, { x: pull.x, y: pull.y + 500 }, 'push', async () => t.ok('pull: 下りてくるシャッターの手前にいる', await front()));
+  await drag('pull', pull, { x: pull.x, y: pull.y + 500 }, 'pull', async () => t.ok('pull: 下りてくるシャッターの手前にいる', await front()));
   await t.until(() => document.querySelector('.shutter').matches(':modal') && document.querySelector('.shutter__door').getBoundingClientRect().y === 0);
   await page.waitForTimeout(200);
   t.ok('閉まったシャッターの手前にいて、押す物は遮らない', (await front()) && (await page.evaluate(() => document.elementFromPoint(700, 300)?.closest('.shutter') !== null)));

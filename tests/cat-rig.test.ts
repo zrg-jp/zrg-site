@@ -186,7 +186,7 @@ test('猫パンチの腕は、相手がどこにいても、脚の長さほど�
   }
 });
 
-const DRAGS: Drag[] = ['carry', 'push', 'wrench', 'watch', 'peek'];
+const DRAGS: Drag[] = ['carry', 'pull', 'wrench', 'watch', 'peek'];
 /** つかんだ部品。歯車と天体模型はその場にあり、歯車はカーソルにつれて回る */
 const partFor = (drag: Drag, at: Point): Part | null => {
   if (drag === 'watch') return { x: 600, y: 320, w: 700, h: 400, turn: 0 };
@@ -259,13 +259,13 @@ test('歯車では、レンチが軸と口をいつも結び、4 本足のまま
   }
 });
 
-test('つまみを押す時は、レンチが縁と口をいつも結び、4 本足のまま歩き、離すとしまう', () => {
+test('つまみを引っ張る時は、レンチが縁と口をいつも結び、4 本足のまま歩き、離すとしまう', () => {
   for (const v of [60, 250, 450]) {
     let held = 0;
     let off = 0;
     let walked = 0;
     const path = (t: number) => ({ x: 600, y: 450 + Math.sin((t * v) / 90) * 90 });
-    const { rig } = dragging('push', path, 3, 0.4, (cat, r) => {
+    const { rig } = dragging('pull', path, 3, 0.4, (cat, r) => {
       if (cat.mode !== 'drag' || cat.t < 0.6) return;
       const p = r.seen!;
       const w = r.wrench!;
@@ -283,7 +283,48 @@ test('つまみを押す時は、レンチが縁と口をいつも結び、4 本
   }
 });
 
-test('押して歩く間も、軸のまわりを回る間も、着いている足は画面の上でほとんど滑らない', () => {
+test('つまみを引っ張る間は、つまみの方を向いたまま、足は引く向きへ後ろずさる', () => {
+  for (const [name, path] of [
+    ['下へ', (t: number) => ({ x: 600, y: 300 + t * 100 })],
+    ['上へ', (t: number) => ({ x: 600, y: 700 - t * 100 })],
+  ] as const) {
+    let moving = 0;
+    let backward = 0;
+    let facing = 0;
+    dragging('pull', path, 4, 0, (cat, r) => {
+      if (cat.t < 1.5 || !r.tread) return;
+      moving++;
+      // 足が床の上を進む向き（画面の右と手前）が、体の向きと逆
+      const { x, z } = r.tread;
+      backward += x * Math.cos(r.yaw) + z * Math.sin(r.yaw) < 0 ? 1 : 0;
+      // つまみのある側へ、体が向いている
+      facing += Math.sign(Math.cos(r.yaw)) === Math.sign(r.seen!.x - cat.x) ? 1 : 0;
+    });
+    assert.ok(moving > 100 && backward > moving * 0.9 && facing > moving * 0.9, `${name}: 後ろずさり ${backward} / 向き ${facing} / ${moving}`);
+  }
+});
+
+test('つまみを上端・下端まで引いても、猫は画面の中でレンチを口から離さず、つまみの縁に掛け続ける', () => {
+  for (const [name, from, to] of [['上端', 500, 70], ['下端', 400, 890]] as const) {
+    let held = 0;
+    let off = 0;
+    let lost = 0;
+    const path = (t: number) => ({ x: 600, y: from + (to - from) * Math.min(1, t / 3) });
+    dragging('pull', path, 4.5, 0, (cat, r) => {
+      if (cat.mode !== 'drag' || cat.t < 0.8) return;
+      const p = r.seen!;
+      const w = r.wrench!;
+      assert.ok(cat.y >= 60 && cat.y <= 900, `${name}: 画面の中 ${cat.y.toFixed(0)}`);
+      assert.ok(cat.x >= 38 && cat.x <= 1440 - 38, `${name}: 画面の中 ${cat.x.toFixed(0)}`);
+      held++;
+      lost += w.fix < 1 ? 1 : 0;
+      off = Math.max(off, Math.abs(Math.hypot(w.x - (p.x - cat.x) / UNIT, w.y - (p.y - cat.y) / UNIT) - WRENCH.rim));
+    });
+    assert.ok(held > 150 && lost === 0 && off < 6, `${name}: 離れた幅 ${off.toFixed(2)}、外れたコマ ${lost}`);
+  }
+});
+
+test('引っ張って後ろずさる間も、軸のまわりを回る間も、着いている足は画面の上でほとんど滑らない', () => {
   const slip = (drag: Drag, path: (t: number) => Point) => {
     let last: { x: number; y: number; at: Point; u: number }[] = [];
     let [slid, gone] = [0, 0];
@@ -306,9 +347,9 @@ test('押して歩く間も、軸のまわりを回る間も、着いている�
   };
   const up = (v: number) => (t: number) => ({ x: 600, y: 700 - t * v });
   const cases: [string, number, number][] = [
-    ['上へ 40px/秒', slip('push', up(40)), 0.2],
-    ['上へ 110px/秒', slip('push', up(110)), 0.2],
-    ['下へ 80px/秒', slip('push', (t) => ({ x: 600, y: 300 + t * 80 })), 0.2],
+    ['上へ 40px/秒', slip('pull', up(40)), 0.2],
+    ['上へ 110px/秒', slip('pull', up(110)), 0.2],
+    ['下へ 80px/秒', slip('pull', (t) => ({ x: 600, y: 300 + t * 80 })), 0.2],
     ['時計回り 0.25 回/秒', slip('wrench', around(0.25)), 0.3],
     ['反時計回り 0.5 回/秒', slip('wrench', around(-0.5)), 0.35],
   ];
@@ -372,7 +413,7 @@ test('毛糸玉は carry、レンチは push と wrench、お尻ふりは peek �
       seen.mouth = Math.max(seen.mouth, r.pose.mouth);
     });
     assert.equal(seen.yarn > 0, drag === 'carry', `${drag} 毛糸玉`);
-    assert.equal(seen.wrench > 0, drag === 'push' || drag === 'wrench', `${drag} レンチ`);
+    assert.equal(seen.wrench > 0, drag === 'pull' || drag === 'wrench', `${drag} レンチ`);
     assert.equal(seen.wiggle > 0.5, drag === 'peek', `${drag} お尻`);
     assert.equal(seen.mouth > 0.15, drag === 'watch', `${drag} 口元`);
     if (drag === 'peek') assert.ok(seen.low < 25, '身を低くする');

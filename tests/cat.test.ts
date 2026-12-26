@@ -269,7 +269,7 @@ test('昼寝中の近くのクリックでは猫パンチをして起き、遠�
 
 // --- ドラッグ ---
 /** カーソルについて行くドラッグ。歯車（wrench）と天体模型（watch）は、部品のそばに居続ける */
-const FOLLOWING: Drag[] = ['carry', 'push', 'peek'];
+const FOLLOWING: Drag[] = ['carry', 'pull', 'peek'];
 const grab = { x: 600, y: 300 };
 const near = () => awake({ x: grab.x - OFFSET.x, y: grab.y + OFFSET.y });
 
@@ -282,14 +282,14 @@ test('押したまま DRAG_FROM 以上動いた時だけ、ドラッグとみな
 test('つかんだ部品で、付き合い方が決まる。目印のない所は毛糸玉', () => {
   const grip = (mark: string) => gripOf((parts) => parts.split(', ').includes(mark));
   const on = (mark: string) => grip(mark).drag;
-  for (const mark of ['[data-knob]', '[data-pull]', '[data-lift]']) assert.equal(on(mark), 'push', mark);
+  for (const mark of ['[data-knob]', '[data-pull]', '[data-lift]']) assert.equal(on(mark), 'pull', mark);
   assert.equal(on('[data-gear]'), 'wrench');
   assert.equal(on('[data-view]'), 'watch');
   for (const mark of ['.ruler canvas', '.glyphs__sheet', '[data-shutter] canvas']) assert.equal(on(mark), 'peek', mark);
   assert.equal(gripOf(() => false).drag, 'carry');
   // レールの境目は、つまみをつかめた時だけ押す。余白なら毛糸玉
   const edge = (caught: boolean) => gripOf((parts, grabbed) => parts === '[data-edge]' && (!grabbed || caught)).drag;
-  assert.deepEqual([edge(true), edge(false)], ['push', 'carry']);
+  assert.deepEqual([edge(true), edge(false)], ['pull', 'carry']);
   assert.equal(new Set(GRIPS.map(({ drag }) => drag)).size, 4);
   // 歯車・天体模型・レースのつまみは、カーソルではなく部品に付き合う。シャッターは下端の棒を押す
   for (const mark of ['[data-gear]', '[data-view]', '[data-knob]']) assert.equal(grip(mark).stay, true, mark);
@@ -311,10 +311,10 @@ for (const drag of FOLLOWING) {
     const after = run(there, scene({ pointer: to }), DROP_TIME + 0.2);
     const order = after.map((c) => c.mode).filter((m, i, all) => m !== all[i - 1]);
     // レンチの長さだけ離れていた猫は、座ったあと、カーソルのそばへ寄り直す
-    assert.deepEqual(order, drag === 'push' ? ['drop', 'sit', 'walk'] : ['drop', 'sit']);
+    assert.deepEqual(order, drag === 'pull' ? ['drop', 'sit', 'walk'] : ['drop', 'sit']);
     assert.equal(after[0].drag, drag, '置き終わるまで、何をくわえていたか覚えている');
     assert.equal(last(after).drag, null);
-    assert.ok(Math.hypot(last(after).x - there.x, last(after).y - there.y) < (drag === 'push' ? 30 : 12), 'その場に座る');
+    assert.ok(Math.hypot(last(after).x - there.x, last(after).y - there.y) < (drag === 'pull' ? 30 : 12), 'その場に座る');
   });
 }
 
@@ -326,8 +326,8 @@ test('歩いている途中でも付き合い始め、置いている途中に�
   assert.ok(Math.hypot(joined.vx - walking.vx, joined.vy - walking.vy) < 90, '足は止めない');
   const dropping = advance(joined, s, 1 / 60);
   assert.equal(dropping.mode, 'drop');
-  const again = advance(dropping, { ...s, drag: 'push' }, 1 / 60);
-  assert.deepEqual([again.mode, again.drag], ['drag', 'push']);
+  const again = advance(dropping, { ...s, drag: 'pull' }, 1 / 60);
+  assert.deepEqual([again.mode, again.drag], ['drag', 'pull']);
 });
 
 test('寝ている・起きる・戻る・跳ぶ途中の猫と、追いかけない時の猫は、ドラッグに付き合わない', () => {
@@ -408,39 +408,107 @@ test('ページが動いて部品も動いたら、部品について行く', ()
   assert.ok(Math.abs(cat.y - begun.y - 200) < ARRIVE * 2);
 });
 
-test('レンチで押す間は、つまみと同じ速さで進み、上へ押す時は下に、下へ押す時は上に回り込む', () => {
-  const gap = (vy: number) => {
-    let cat = awake({ x: 550, y: 440 });
-    let y = 400;
-    const start = { x: 600, y };
-    cat = last(run(cat, scene({ drag: 'push', pointer: start }), 0.5));
-    for (let i = 0; i < 60; i++) {
-      y += vy / 60;
-      cat = advance(moved(cat), scene({ drag: 'push', pointer: { x: 600, y } }), 1 / 60);
-    }
+const gapOf = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+/** つまみを x=600 の線の上で、縦に vy px/秒で seconds 秒動かす。猫は左から来る */
+function tug(vy: number, seconds = 1, from = 400, cat = awake({ x: 550, y: 440 }), each: (cat: Cat, y: number) => void = () => {}): { cat: Cat; y: number } {
+  let y = from;
+  cat = last(run(cat, scene({ drag: 'pull', pointer: { x: 600, y } }), 0.5));
+  for (let i = 0; i < seconds * 60; i++) {
+    y += vy / 60;
+    cat = advance(moved(cat), scene({ drag: 'pull', pointer: { x: 600, y } }), 1 / 60);
+    each(cat, y);
+  }
+  return { cat, y };
+}
+
+test('レンチで引っ張る間は、つまみと同じ速さで進み、上へ引く時は上側に、下へ引く時は下側に回り込む', () => {
+  const rest = tug(0, 0.5);
+  const still = rest.cat.y - rest.y;
+  const [up, down] = [-300, 300].map((vy) => {
+    const { cat, y } = tug(vy);
     assert.ok(Math.abs(cat.vy - vy) < Math.abs(vy) * 0.1, `${vy}: ${cat.vy}`);
     assert.ok(Math.abs(cat.x - 600) < 95 && cat.face === 1);
     return cat.y - y;
-  };
-  const [up, down] = [gap(-300), gap(300)];
-  assert.ok(up - down > 60 && up < 90 && down > -40, `上へ ${up.toFixed(1)}、下へ ${down.toFixed(1)}`);
+  });
+  assert.ok(still - up > 15 && down - still > 15, `上へ ${up.toFixed(1)}、止まって ${still.toFixed(1)}、下へ ${down.toFixed(1)}`);
 });
 
-test('レースのつまみが端で止まったら、カーソルが先へ行っても、つまみのそばで押し続ける', () => {
+test('つまみを引く間、猫は来た側にいたまま、つまみの方を向いて後ろずさる', () => {
+  for (const [from, side, face] of [[550, -1, 1], [650, 1, -1]] as const) {
+    let moves = 0;
+    let backward = 0;
+    tug(240, 1.5, 200, awake({ x: from, y: 240 }), (cat, y) => {
+      assert.equal(cat.haul!.side, side);
+      if (!cat.haul!.on || Math.abs(cat.vy) < 150) return;
+      moves++;
+      // つまみから遠ざかる向きの速さがある。体は、つまみの方を向いたまま
+      const [dx, dy] = [cat.x - 600, cat.y - y];
+      backward += Math.sign(dx * cat.vx + dy * cat.vy) > 0 ? 1 : 0;
+      assert.equal(cat.face, face);
+    });
+    assert.ok(moves > 40 && backward > moves * 0.8, `${from}: 後ろずさり ${backward} / ${moves}`);
+  }
+});
+
+test('つまみが小刻みに上下しても、猫は回り込まず、大きく往復したときだけ、決まった速さまでで回り込む', () => {
+  const settled = tug(0, 1).cat;
+  let [low, high] = [9, -9];
+  let { cat } = tug(0, 0, 400, settled);
+  for (let i = 0; i < 180; i++) {
+    const y = 400 + Math.sin(i * 1.7) * 6;
+    cat = advance(moved(cat), scene({ drag: 'pull', pointer: { x: 600, y } }), 1 / 60);
+    low = Math.min(low, cat.haul!.at - settled.haul!.at);
+    high = Math.max(high, cat.haul!.at - settled.haul!.at);
+  }
+  assert.ok(high - low < 0.08 && cat.haul!.side === settled.haul!.side, `向き ${low.toFixed(3)}〜${high.toFixed(3)}`);
+  // 下へ引いてから上へ引き直すと、少し動かすあいだ向きは変わらず、あとは急に回らない
+  let at = tug(300, 1).cat.haul!.at;
+  let [turned, fastest] = [false, 0];
+  const down = tug(300, 1);
+  let y = down.y;
+  cat = down.cat;
+  for (let i = 0; i < 120; i++) {
+    y -= 300 / 60;
+    cat = advance(moved(cat), scene({ drag: 'pull', pointer: { x: 600, y } }), 1 / 60);
+    if (i < 6) assert.ok(Math.abs(cat.haul!.at - at) < 0.15, '引き直しの出だしでは、まだ向きを変えない');
+    fastest = Math.max(fastest, Math.abs(cat.haul!.at - at) * 60);
+    turned ||= cat.haul!.lean < -0.5;
+    at = cat.haul!.at;
+  }
+  assert.ok(turned && fastest < 5.5, `回り込む速さ ${fastest.toFixed(1)} ラジアン/秒`);
+});
+
+test('レースのつまみが端で止まったら、カーソルが先へ行っても、つまみのそばで引っ張り続ける', () => {
   const part: Part = { x: 600, y: 400, w: 44, h: 44, turn: 0 };
-  const cat = last(run(awake({ x: 540, y: 430 }), scene({ drag: 'push', part, pointer: { x: 600, y: 880 } }), 2));
+  const cat = last(run(awake({ x: 540, y: 430 }), scene({ drag: 'pull', part, pointer: { x: 600, y: 880 } }), 2));
   assert.equal(cat.mode, 'drag');
   assert.ok(Math.hypot(cat.x - part.x, cat.y - part.y) < 95);
 });
 
 test('つまみが画面の端にあって立つ所がない時は、反対側へ回り、画面の外へは出ない', () => {
   for (const [from, x, side] of [[20, 60, 1], [1420, 1380, -1]]) {
-    const cat = last(run(awake({ x: from, y: 430 }), scene({ drag: 'push', pointer: { x, y: 400 } }), 2));
+    const cat = last(run(awake({ x: from, y: 430 }), scene({ drag: 'pull', pointer: { x, y: 400 } }), 2));
     assert.equal(Math.sign(cat.x - x), side);
     assert.equal(cat.face, -side);
   }
-  const top = last(run(awake({ x: 500, y: 200 }), scene({ drag: 'push', pointer: { x: 600, y: 4 } }), 2));
+  const top = last(run(awake({ x: 500, y: 200 }), scene({ drag: 'pull', pointer: { x: 600, y: 4 } }), 2));
   assert.ok(top.y >= SIZE.h - ARRIVE);
+});
+
+test('つまみを画面の上端・下端まで引いても、猫は画面の中に収まり、つまみのそばで、向きが急に変わらない', () => {
+  for (const [vy, to] of [[-420, 60], [420, 894]]) {
+    let before: number | null = null;
+    let fastest = 0;
+    const { cat } = tug(vy, Math.abs(to - 450) / Math.abs(vy), 450, awake({ x: 540, y: 490 }), (c) => {
+      // 立つ所で止まる時の行き過ぎは 10px まで
+      assert.ok(c.x >= SIZE.w / 2 - 1 && c.x <= 1440 - SIZE.w / 2 + 1 && c.y >= SIZE.h - 10 && c.y <= 900 - 6 + 10, `画面の中 ${c.x.toFixed(0)}, ${c.y.toFixed(0)}`);
+      if (before !== null) fastest = Math.max(fastest, Math.abs(gapOf(before, c.haul!.at)) * 60);
+      before = c.haul!.at;
+    });
+    assert.ok(Math.hypot(cat.x - 600, cat.y - to) < 95, `つまみのそば ${cat.x.toFixed(0)}, ${cat.y.toFixed(0)}`);
+    assert.ok(fastest < 5.5, `端で回り込む速さ ${fastest.toFixed(1)} ラジアン/秒`);
+  }
 });
 
 // --- 歯車のまわりを回る ---

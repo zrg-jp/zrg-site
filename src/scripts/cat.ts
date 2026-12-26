@@ -58,7 +58,7 @@ export function setupCat() {
   /** 押したままのポインターと、それがドラッグになった時の付き合い方 */
   let press: { id: number; at: Point; target: Element } | null = null;
   let drag: Drag | null = null;
-  /** カーソルを追わずに、そばに居続ける部品か、押す棒 */
+  /** カーソルを追わずに、そばに居続ける部品か、引っ張る棒 */
   let held: { el: Element; bar: boolean } | null = null;
   let unit = UNIT;
   let coat = readCoat();

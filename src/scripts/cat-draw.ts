@@ -153,7 +153,7 @@ export function drawCat(g: CanvasRenderingContext2D, rig: Rig, cat: Cat, coat: C
   if (wrench && !front) drawWrench(g, wrench, coat);
   drawHead(g, rig, head, coat);
   if (wrench && front) {
-    // 押す時は、柄の先が相手を向くので、端は口の中に収まる
+    // つまみでは、柄の先が相手を向くので、端は口の中に収まる
     drawWrench(g, wrench, coat, !wrench.geared);
     drawLips(g, head, coat);
   }
