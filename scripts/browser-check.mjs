@@ -850,6 +850,53 @@ async function orrery(t) {
   t.ok('実物の PNG に切り替わる', (await t.text('[data-label]')) === 'mfr で描いた実物');
   await page.waitForTimeout(150);
   await t.shot('work-orrery-real');
+  await orreryLights(t);
+}
+
+/** 実物の画像は、昼は昼用・夜は夜用の 1 枚だけが見え、どちらも読み込めていて、切り替えても大きさが変わらない */
+async function orreryLights(t) {
+  const { page } = t;
+  const images = () =>
+    page.evaluate(() => {
+      const view = document.querySelector('.orrery__view');
+      const read = (kind) => {
+        const img = view.querySelector(`img[data-real-${kind}]`);
+        const box = img.getBoundingClientRect();
+        return { shown: getComputedStyle(img).visibility === 'visible', loaded: img.complete && img.naturalWidth > 0, src: img.currentSrc, alt: img.alt, w: Math.round(box.width), h: Math.round(box.height) };
+      };
+      const box = view.getBoundingClientRect();
+      return { day: read('day'), night: read('night'), w: Math.round(box.width), h: Math.round(box.height) };
+    });
+  const light = async (night) => {
+    await page.evaluate((night) => {
+      document.documentElement.dataset.light = night ? 'night' : 'day';
+      document.dispatchEvent(new CustomEvent('zrg:light'));
+    }, night);
+    await page.waitForTimeout(150);
+  };
+  await t.show('[data-orrery]');
+  await page.locator('[data-orrery] img[data-real-day]').evaluate((e) => e.scrollIntoView({ block: 'nearest' }));
+  await t.until(() => [...document.querySelectorAll('.orrery__view img')].every((i) => i.complete && i.naturalWidth > 0));
+  const day = await images();
+  await light(true);
+  const night = await images();
+  await t.shot('work-orrery-real-night');
+  t.ok('昼は昼用の実物の画像だけが見える', day.day.shown && !day.night.shown);
+  t.ok('夜は夜用の実物の画像だけが見える', night.night.shown && !night.day.shown);
+  t.ok('昼用・夜用の実物の画像がどちらも読み込めている', day.day.loaded && day.night.loaded, `${day.day.src} / ${day.night.src}`);
+  t.ok('昼用と夜用は別の画像で、夜用は orrery-night から作られる', day.day.src !== day.night.src && /orrery-night/.test(day.night.src), day.night.src);
+  t.ok('昼夜で説明文が違い、夜用には「夜」とある', day.day.alt !== day.night.alt && day.night.alt.includes('夜') && !day.day.alt.includes('夜'));
+  t.ok('昼夜を切り替えても、絵の枠と 2 枚の画像の大きさが変わらない', JSON.stringify([day.w, day.h, day.day.w, day.day.h, day.night.w, day.night.h]) === JSON.stringify([night.w, night.h, night.day.w, night.day.h, night.night.w, night.night.h]) && day.day.w === day.night.w && day.day.h === day.night.h, JSON.stringify([day, night]));
+  t.ok('夜でも実物の見比べがオンのまま、ラベルは実物を指す', (await t.text('[data-label]')) === 'mfr で描いた実物' && (await page.locator('[data-orrery]').getAttribute('data-real-on')) !== null);
+  await light(false);
+  const back = await images();
+  t.ok('昼へ戻すと、昼用の画像だけが見える', back.day.shown && !back.night.shown);
+  // 見比べをはずすと、描き直しが昼夜の絵で出る（夜は光源が真ん中の球になる）
+  await page.locator('[data-real]').uncheck();
+  await light(true);
+  await page.waitForTimeout(250);
+  t.ok('夜に見比べをはずしても、近似の絵（canvas）が見える', (await page.locator('.orrery canvas').evaluate((e) => getComputedStyle(e).opacity)) === '1');
+  await light(false);
 }
 
 async function plugins(t) {
@@ -1852,6 +1899,11 @@ async function noWebgl(t) {
   t.ok('代替表示でも、フレームのスライダーでコマンドが変わる', true, await t.text('[data-command]'));
   t.ok('寄り道「天体模型」がキーボードだけで記録される', (await t.found()).includes('orrery'));
   t.ok('代替表示の説明が、操作を伝える', /スライダーを動かすと/.test(await t.text('[data-label]')));
+  // 描き直しがない環境でも、夜は夜用の実物の画像が見える
+  const shown = () => page.evaluate(() => [...document.querySelectorAll('.orrery__view img')].filter((i) => getComputedStyle(i).visibility === 'visible').map((i) => i.hasAttribute('data-real-night') ? 'night' : 'day').join());
+  const dayShown = await shown();
+  await page.evaluate(() => (document.documentElement.dataset.light = 'night'));
+  t.ok('代替表示でも、昼は昼用・夜は夜用の画像が 1 枚だけ見える', dayShown === 'day' && (await shown()) === 'night', `${dayShown} → ${await shown()}`);
 }
 
 /** 記事から戻る・別のタブ・保存できない環境で、寄り道の記録が上書きされない */
