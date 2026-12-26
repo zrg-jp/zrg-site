@@ -1218,6 +1218,42 @@ async function plugins(t) {
   t.ok('3 つの寄り道が記録される', (await t.found()).sort().join() === 'btw,glyph,phone', (await t.found()).join());
 }
 
+async function reportResize(t) {
+  const { page } = t;
+  await t.home();
+  await page.evaluate(() => document.fonts.ready);
+  const bottom = () => page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await bottom();
+  await t.until(() => document.querySelector('[data-r="walk"]').getBBox().height > 0);
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await t.until(() => scrollY === 0);
+  await page.setViewportSize(sizes.pc1440);
+  await bottom();
+  await t.until(() => /倍寄り道/.test(document.querySelector('[data-r-text="walk"]').textContent));
+  const svgBottom = await page.locator('[data-r="walk"]').evaluate((path) => {
+    const { y, height } = path.getBBox();
+    return y + height;
+  });
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-report-save]').click()]);
+  await download.saveAs(`${SHOTS}/report-resize.png`);
+  await t.show('#log');
+  await page.waitForTimeout(500);
+  await t.shot('walk');
+  const redBottom = await page.evaluate(async (bytes) => {
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(620, 0, 500, 430);
+    for (let i = data.length - 4; i >= 0; i -= 4) {
+      if (data[i] === 226 && data[i + 1] === 59 && data[i + 2] === 34) return Math.floor(i / (500 * 4));
+    }
+    return -1;
+  }, new Uint8Array(readFileSync(await download.path())));
+  t.ok('幅を広げても画面と PNG の折り返しが枠内に収まる',
+    svgBottom === 250 && redBottom >= 366 && redBottom < 376,
+    `SVG: ${svgBottom}, PNG: ${redBottom}`);
+}
+
 async function report(t) {
   const { page } = t;
   await page.addInitScript(() => {
@@ -2576,6 +2612,7 @@ for (const name of ['pc1440', 'pc1024']) jobs.push([`${name}-raceLow`, { ...size
 for (const [name, size] of Object.entries(sizes)) {
   jobs.push([`${name}-raceLayout`, { ...size, webgl: false }, raceLayout]);
 }
+jobs.push(['sp360-reportResize', { width: 360, height: 800, webgl: false }, reportResize]);
 jobs.push(['sp390-rulerRotate', { ...sizes.sp390, webgl: false }, rulerRotate]);
 jobs.push(['sp390-rulerRotateCalm', { ...sizes.sp390, webgl: false, calm: true }, rulerRotate]);
 jobs.push(['sp390-rulerEdge', { ...sizes.sp390, webgl: false, calm: true }, rulerEdge]);
