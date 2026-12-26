@@ -236,7 +236,7 @@ export async function createThreeView(
   stage: HTMLElement,
   nextPart: () => Promise<void>,
 ): Promise<RaceView> {
-  const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
+  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'low-power' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
@@ -246,7 +246,7 @@ export async function createThreeView(
   const pmrem = new PMREMGenerator(renderer);
   // 壁の色を CSS とそろえるため、映り込みは world 全体ではなく部品の素材にだけ付ける
   const environment = new RoomEnvironment();
-  const room = pmrem.fromScene(environment, 0.03).texture;
+  const room = pmrem.fromScene(environment, 0.03);
   environment.dispose();
   pmrem.dispose();
   await nextPart();
@@ -272,7 +272,7 @@ export async function createThreeView(
 
   // --- 素材 ---
   const paint = (color: string, roughness = 0.38, metalness = 0) =>
-    new MeshStandardMaterial({ color, roughness, metalness, envMap: room });
+    new MeshStandardMaterial({ color, roughness, metalness, envMap: room.texture });
   const mat = {
     blue: paint('#1f45d8'),
     white: paint('#f6f7f5', 0.45),
@@ -477,17 +477,25 @@ export async function createThreeView(
   await nextPart();
   let skin = name.mark;
   let gold = 'gold' in document.documentElement.dataset;
-  mat.mine.map = ballSkin(skin, gold);
-  key.castShadow = !isNight();
-  lampLight.castShadow = isNight();
-  if (renderer.extensions.has('KHR_parallel_shader_compile')) {
-    await renderer.compileAsync(world, camera);
-  } else {
-    // 完了を非同期で照会できない端末でも、リンクの開始と最初の描画を別のタスクにする
-    renderer.compile(world, camera);
+  try {
+    mat.mine.map = ballSkin(skin, gold);
+    key.castShadow = !isNight();
+    lampLight.castShadow = isNight();
+    if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+      await renderer.compileAsync(world, camera);
+    } else {
+      // 完了を非同期で照会できない端末でも、リンクの開始と最初の描画を別のタスクにする
+      renderer.compile(world, camera);
+    }
+    await nextPart();
+    if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost');
+  } catch (error) {
+    room.dispose();
+    mat.mine.map?.dispose();
+    wallMaterial.map?.dispose();
+    renderer.dispose();
+    throw error;
   }
-  await nextPart();
-  if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost');
 
   // --- 明るさ ---
   const walls = {

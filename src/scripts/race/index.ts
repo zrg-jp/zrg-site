@@ -467,11 +467,14 @@ calmNote.hidden = !isCalm();
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => (calmNote.hidden = !e.matches));
 root.dataset.ready = 'svg';
 // 結果の文で操作パネルの高さが変わると筒の長さも変わるので、レース全体の大きさも見る
-const sized = new ResizeObserver(() => {
+function remeasure() {
   layout = measureStage();
   placeButtons();
-});
-for (const el of [stage, root, panel, pipe, ...toolButtons]) sized.observe(el);
+}
+const sized = new ResizeObserver(remeasure);
+for (const el of [document.body, stage, root, panel, pipe, ...toolButtons]) sized.observe(el);
+// 最大幅で中央寄せされた枠は、寸法が変わらなくてもページ上の位置が変わる。
+window.addEventListener('resize', remeasure);
 
 /** 見えている間に 1 度だけ自動で転がす。よそで形を変えて戻って来た時も転がす */
 function rollWhenSeen() {
@@ -505,7 +508,7 @@ whenNear(stage, async () => {
   await nextPart();
   // 実際に描く canvas を使い、判定だけのために別のコンテキストを作らない
   try {
-    if (canvas.getContext('webgl2', { antialias: true, alpha: true, powerPreference: 'low-power' })) {
+    if (canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'low-power' })) {
       const { createThreeView } = await import('./three-view.ts');
       await nextPart();
       view = await createThreeView(canvas, stage, nextPart);

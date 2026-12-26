@@ -1669,9 +1669,27 @@ async function railMeasure(t) {
  * 筒とレールが途切れない。ヒーローの筒は、ゴールの鐘から最初のレールまで 1 本で続き、
  * 以降の筒は、前の境目の出口から次の境目のレールの始まりまで続く（浮き・ずれ・すき間がない）
  */
-async function tubes(t) {
+async function tubes(t, wide = false) {
   const { page } = t;
   await t.home();
+  let before;
+  if (wide) {
+    // vw による寸法変更を止め、中央寄せの枠が横に動くだけの状態を作る。
+    await page.evaluate(() => {
+      const race = document.querySelector('.race');
+      const head = race.querySelector('.race__head');
+      head.style.fontSize = getComputedStyle(head).fontSize;
+      race.style.setProperty('--gutter', '72px');
+      race.style.setProperty('--lane', '72px');
+      race.style.setProperty('--edge', '187.2px');
+      race.style.maxWidth = '1440px';
+      race.style.marginInline = 'auto';
+    });
+    before = await pipeNow(page);
+    await page.waitForFunction(() => document.querySelector('[data-ball][data-out]'));
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  }
   // ゴールした球が、筒の中を通って出てくる。球の中心と、筒の中心線の距離を毎コマ測る
   const watch = () => page.evaluate(
     () =>
@@ -1720,6 +1738,12 @@ async function tubes(t) {
     out && ride.length > 3 && ride[0].s < 0.35 && worst <= 4,
     `${ride.length} コマ / 最初 ${ride[0].s.toFixed(2)} / ずれ ${worst.toFixed(1)}px`,
   );
+  if (wide) {
+    const after = await pipeNow(page);
+    t.ok('1440→1600px で模型の幅は変わらず、筒の口が 80px 右に移る',
+      before.stage.width === after.stage.width && Math.abs(after.line[0].x - before.line[0].x - 80) < 1);
+    return;
+  }
   // 落ちている途中でページの幅が変わっても筒から外れず、転がし直したら、落ちかけの球は残らない
   const disturb = () => page.evaluate(async () => {
     const ball = document.querySelector('[data-ball]');
@@ -2540,7 +2564,7 @@ async function night(t) {
 
 const jobs = [];
 for (const [name, size] of Object.entries(sizes)) {
-  for (const [part, run] of Object.entries({ race, raceKeys, tools, journey, ruler, shutter, spill, orrery, plugins, report, pages, layout, tubes, dropFit, bottom, phonePlace })) {
+  for (const [part, run] of Object.entries({ race, raceKeys, tools, journey, ruler, shutter, spill, orrery, plugins, report, pages, layout, tubes: (t) => tubes(t), dropFit, bottom, phonePlace })) {
     // 3D に関わらない組では、時間のかかるソフトウェア描画を省く
     const webgl = ['race', 'raceKeys', 'tools', 'orrery', 'shutter'].includes(part);
     jobs.push([`${name}-${part}`, { ...size, webgl }, (t) => run(t, size.touch)]);
@@ -2558,6 +2582,7 @@ jobs.push(['sp390-rulerEdge', { ...sizes.sp390, webgl: false, calm: true }, rule
 jobs.push(['sp390-rulerRestore', { ...sizes.sp390, webgl: false, calm: true }, rulerRestore]);
 jobs.push(['sp390-rulerRestoreAnimated', { ...sizes.sp390, webgl: false, calm: true }, (t) => rulerRestore(t, true)]);
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
+jobs.push(['pc1440-wideTubes', { ...sizes.pc1440, webgl: false }, (t) => tubes(t, true)]);
 jobs.push(['pc1440-railMeasure', { ...sizes.pc1440, calm: true, webgl: false }, railMeasure]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);
 jobs.push(['pc1440-raceBest', { ...sizes.pc1440, webgl: false, calm: true }, raceBest]);
