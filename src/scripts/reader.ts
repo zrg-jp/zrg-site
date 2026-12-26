@@ -2,7 +2,7 @@
 import { edgePoints, pitch, toPath, trackFromText } from '../lib/curve.ts';
 import { readingLine } from '../lib/route.ts';
 import { isCalm, need } from './env.ts';
-import { find, log } from './garage.ts';
+import { find, isFound, log } from './garage.ts';
 import { clack, pluck } from './sound.ts';
 import { pull, run, type Spring } from './ticker.ts';
 
@@ -23,6 +23,7 @@ let top = 0;
 let length = 1;
 let width = 1;
 const spot: Spring = { value: 0, speed: 0 };
+const FINISH = 0.985;
 let finished = false;
 
 const place = (t: number) => {
@@ -88,7 +89,8 @@ function step(dt: number): boolean {
     s.link.toggleAttribute('data-past', now >= s.at);
     if (before < s.at && now >= s.at && scrollY > 20) pluck(pitch(1.4 - s.at), 0.2);
   }
-  if (!finished && now > 0.985) {
+  // 別タブで記録を消したときも、末尾に留まるだけでは再登録しない。
+  if (before <= FINISH && now > FINISH && (!finished || !isFound('note'))) {
     finished = true;
     clack(0.4);
     const box = ball.getBoundingClientRect();
