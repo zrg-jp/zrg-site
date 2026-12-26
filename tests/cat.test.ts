@@ -20,6 +20,7 @@ import {
   bedtime,
   canFollow,
   doorstep,
+  drift,
   goal,
   gripOf,
   hasMoved,
@@ -309,10 +310,11 @@ for (const drag of FOLLOWING) {
     // 離すと、置いてから座る
     const after = run(there, scene({ pointer: to }), DROP_TIME + 0.2);
     const order = after.map((c) => c.mode).filter((m, i, all) => m !== all[i - 1]);
-    assert.deepEqual(order, ['drop', 'sit']);
+    // レンチの長さだけ離れていた猫は、座ったあと、カーソルのそばへ寄り直す
+    assert.deepEqual(order, drag === 'push' ? ['drop', 'sit', 'walk'] : ['drop', 'sit']);
     assert.equal(after[0].drag, drag, '置き終わるまで、何をくわえていたか覚えている');
     assert.equal(last(after).drag, null);
-    assert.ok(Math.hypot(last(after).x - there.x, last(after).y - there.y) < 12, 'その場に座る');
+    assert.ok(Math.hypot(last(after).x - there.x, last(after).y - there.y) < (drag === 'push' ? 30 : 12), 'その場に座る');
   });
 }
 
@@ -355,18 +357,19 @@ const view: Part = { x: 430, y: 320, w: 710, h: 400, turn: 0 };
 /** 画面の端から端まで、大きく振り回すカーソル */
 const wild = (t: number): Point => ({ x: 720 + Math.sin(t * 3.1) * 710, y: 450 + Math.cos(t * 2.3) * 440 });
 
-for (const [drag, part, away] of [['wrench', gear, 45], ['watch', view, 470]] as const) {
+for (const [drag, part, away] of [['wrench', gear, 75], ['watch', view, 470]] as const) {
   test(`${drag}: カーソルを画面じゅうに振り回しても、画面の外へ出しても、部品のそばから動かない`, () => {
     let cat = awake({ x: part.x + 90, y: part.y + 60 });
     const s = (pointer: Point | null) => scene({ drag, part, pointer });
     for (let t = 0; t < 1.5; t += 1 / 60) cat = advance(moved(cat), s(wild(t)), 1 / 60);
     const seat = { x: cat.x, y: cat.y };
+    const { face } = cat;
     const to = goal(cat, s(null))!;
     assert.ok(Math.hypot(seat.x - to.x, seat.y - to.y) <= ARRIVE);
     assert.ok(Math.hypot(cat.x - part.x, cat.y - part.y) < away, `${cat.x}, ${cat.y}`);
     for (let t = 0; t < 8; t += 1 / 60) {
       cat = advance(moved(cat), s(t > 6 ? null : wild(t)), 1 / 60);
-      assert.deepEqual([cat.mode, cat.drag, cat.face], ['drag', drag, -1]);
+      assert.deepEqual([cat.mode, cat.drag, cat.face], ['drag', drag, face]);
       assert.ok(Math.hypot(cat.x - seat.x, cat.y - seat.y) < 1, `${t.toFixed(2)} 秒: ${cat.x}, ${cat.y}`);
     }
     // 離すと、また追いかける
@@ -405,7 +408,7 @@ test('ページが動いて部品も動いたら、部品について行く', ()
   assert.ok(Math.abs(cat.y - begun.y - 200) < ARRIVE * 2);
 });
 
-test('レンチで押す間は、つまみと同じ速さで進み、上へ押す時は下に、下へ押す時は上に回る', () => {
+test('レンチで押す間は、つまみと同じ速さで進み、上へ押す時は下に、下へ押す時は上に回り込む', () => {
   const gap = (vy: number) => {
     let cat = awake({ x: 550, y: 440 });
     let y = 400;
@@ -416,18 +419,135 @@ test('レンチで押す間は、つまみと同じ速さで進み、上へ押�
       cat = advance(moved(cat), scene({ drag: 'push', pointer: { x: 600, y } }), 1 / 60);
     }
     assert.ok(Math.abs(cat.vy - vy) < Math.abs(vy) * 0.1, `${vy}: ${cat.vy}`);
-    assert.ok(Math.abs(cat.x - 600) < 70 && cat.face === 1);
+    assert.ok(Math.abs(cat.x - 600) < 95 && cat.face === 1);
     return cat.y - y;
   };
   const [up, down] = [gap(-300), gap(300)];
-  assert.ok(up - down > 25 && up < 60 && down > 5, `上へ ${up.toFixed(1)}、下へ ${down.toFixed(1)}`);
+  assert.ok(up - down > 60 && up < 90 && down > -40, `上へ ${up.toFixed(1)}、下へ ${down.toFixed(1)}`);
 });
 
 test('レースのつまみが端で止まったら、カーソルが先へ行っても、つまみのそばで押し続ける', () => {
   const part: Part = { x: 600, y: 400, w: 44, h: 44, turn: 0 };
   const cat = last(run(awake({ x: 540, y: 430 }), scene({ drag: 'push', part, pointer: { x: 600, y: 880 } }), 2));
   assert.equal(cat.mode, 'drag');
-  assert.ok(Math.hypot(cat.x - part.x, cat.y - part.y) < 80);
+  assert.ok(Math.hypot(cat.x - part.x, cat.y - part.y) < 95);
+});
+
+test('つまみが画面の端にあって立つ所がない時は、反対側へ回り、画面の外へは出ない', () => {
+  for (const [from, x, side] of [[20, 60, 1], [1420, 1380, -1]]) {
+    const cat = last(run(awake({ x: from, y: 430 }), scene({ drag: 'push', pointer: { x, y: 400 } }), 2));
+    assert.equal(Math.sign(cat.x - x), side);
+    assert.equal(cat.face, -side);
+  }
+  const top = last(run(awake({ x: 500, y: 200 }), scene({ drag: 'push', pointer: { x: 600, y: 4 } }), 2));
+  assert.ok(top.y >= SIZE.h - ARRIVE);
+});
+
+// --- 歯車のまわりを回る ---
+/** 歯車を 1 秒に turns 回の速さで seconds 秒回す（負なら反時計回り） */
+function crank(cat: Cat, turns: number, seconds: number, from = 0, each: (cat: Cat, turn: number) => void = () => {}): { cat: Cat; turn: number } {
+  let turn = from;
+  for (let t = 0; t < seconds - 1e-9; t += 1 / 60) {
+    turn += (turns * Math.PI * 2) / 60;
+    // 角度は、画面から -π〜π で読む
+    cat = advance(moved(cat), scene({ drag: 'wrench', part: { ...gear, turn: Math.atan2(Math.sin(turn), Math.cos(turn)) }, pointer: wild(t) }), 1 / 60);
+    each(cat, turn);
+  }
+  return { cat, turn };
+}
+
+for (const turns of [0.6, -0.6]) {
+  test(`歯車を${turns > 0 ? '時計' : '反時計'}回りに回すと、猫も軸のまわりを同じだけ回り、進む向きを向く`, () => {
+    const begun = crank(awake({ x: gear.x - 90, y: gear.y + 40 }), turns, 1.5);
+    assert.equal(begun.cat.haul!.on, true);
+    const from = begun.cat.haul!.at;
+    const seen = { left: false, right: false, above: false, below: false };
+    const faces = new Set<number>();
+    const { cat } = crank(begun.cat, turns, 4, begun.turn, (c) => {
+      const [x, y] = [c.x - gear.x, c.y - gear.y];
+      seen.left ||= x < -35;
+      seen.right ||= x > 35;
+      seen.above ||= y < -10;
+      seen.below ||= y > 50;
+      assert.ok(Math.hypot(x, y - 22) < 80, `軸から離れない ${x.toFixed(0)}, ${y.toFixed(0)}`);
+      // 体は、口が円を描いて進む向き（接線）を向く
+      const { at, yaw } = c.haul!;
+      const along = Math.sign(turns) * (-Math.sin(at) * Math.cos(yaw) + Math.cos(at) * Math.sin(yaw));
+      assert.ok(along > 0.99, `進む向き ${along.toFixed(2)}`);
+      faces.add(c.face);
+    });
+    assert.ok(Object.values(seen).every(Boolean), `上下左右のどこにも来る ${JSON.stringify(seen)}`);
+    assert.equal(faces.size, 2, '左右の向きも替わる');
+    assert.ok(Math.abs(cat.haul!.at - from - turns * 4 * Math.PI * 2) < 0.05, '歯車と同じ角度だけ回る');
+  });
+}
+
+test('回す向きを逆にすると、反対側へ回り込んで押し直す。小さな揺れでは向きを変えない', () => {
+  let { cat, turn } = crank(awake({ x: gear.x - 90, y: gear.y + 40 }), 0.5, 2);
+  assert.equal(cat.haul!.side, 1);
+  for (let i = 0; i < 8; i++) ({ cat, turn } = crank(cat, i % 2 ? 0.2 : -0.2, 0.1, turn));
+  assert.equal(cat.haul!.way, 1, '手の揺れ');
+  let before = cat;
+  ({ cat, turn } = crank(cat, -0.5, 1, turn, (c) => {
+    assert.ok(Math.hypot(c.x - before.x, c.y - before.y) < 16, '飛ばずに歩いて回り込む');
+    before = c;
+  }));
+  assert.equal(cat.haul!.side, -1);
+});
+
+test('歯車を止めると猫も止まり、とても速く回しても決まった速さまでで付いて行く', () => {
+  const begun = crank(awake({ x: gear.x - 90, y: gear.y + 40 }), 0.5, 2);
+  const { cat } = crank(begun.cat, 0, 1.5, begun.turn);
+  assert.ok(Math.hypot(cat.vx, cat.vy) < 1);
+  let before = begun.cat;
+  crank(begun.cat, 6, 2, begun.turn, (c) => {
+    assert.ok(Math.hypot(c.x - before.x, c.y - before.y) < 16, `${Math.hypot(c.x - before.x, c.y - before.y).toFixed(1)}px`);
+    before = c;
+  });
+});
+
+// --- スクロール ---
+test('外で起きている猫は、ページが動くと一緒に流され、歩いてカーソルのそばへ戻る', () => {
+  const pointer = { x: 700, y: 400 };
+  const s = scene({ pointer });
+  const cat = last(run(awake({ x: 600, y: 440 }), s, 2));
+  assert.equal(cat.mode, 'sit');
+  for (const by of [120, -200]) {
+    const swept = drift(cat, by, s);
+    assert.deepEqual([swept.x, swept.y, swept.still], [cat.x, cat.y - by, 0]);
+    const back = run(swept, s, 2);
+    assert.ok(back.some((c) => c.mode === 'walk'));
+    assert.equal(last(back).mode, 'sit');
+    assert.ok(Math.hypot(last(back).x - cat.x, last(back).y - cat.y) < ARRIVE * 2);
+  }
+  // 少しなら、その場にいる
+  assert.ok(run(drift(cat, 12, s), s, 0.5).every((c) => c.mode === 'sit'));
+  // 歩いている途中でも流される。足取りは止めない
+  const walking = last(run(awake({ x: 200, y: 600 }), s, 0.4));
+  assert.equal(walking.mode, 'walk');
+  const swept = drift(walking, 60, s);
+  assert.deepEqual([swept.mode, swept.y, swept.vx], ['walk', walking.y - 60, walking.vx]);
+});
+
+test('大きく流されても、画面の外へ消えきらない。遠くからは走って戻る', () => {
+  const s = scene({ pointer: { x: 700, y: 400 } });
+  const cat = awake({ x: 656, y: 446 });
+  const [up, down] = [drift(cat, 5000, s), drift(cat, -5000, s)];
+  assert.ok(up.y > 0 && up.y < SIZE.h, `上 ${up.y}`);
+  assert.ok(down.y > s.height && down.y < s.height + SIZE.h / 2, `下 ${down.y}`);
+  const speed = (c: Cat) => Math.max(...run(c, s, 1.5).map(({ vx, vy }) => Math.hypot(vx, vy)));
+  assert.ok(speed(down) > speed(drift(cat, -60, s)) * 1.8, '大きく流されるほど速い');
+});
+
+test('寝ている・寝床にいる・跳ぶ・戻る・ドラッグに付き合う猫と、追いかけない時の猫は、流されない', () => {
+  const s = scene({ pointer: { x: 700, y: 400 } });
+  for (const mode of ['sleep', 'wake', 'nap', 'home', 'hop', 'drag', 'drop', 'swat'] as const) {
+    const cat = awake({ mode });
+    assert.equal(drift(cat, 200, s), cat, mode);
+  }
+  for (const cat of [asleep(bed), seated()]) assert.equal(drift(cat, 200, s), cat);
+  const cat = awake();
+  assert.equal(drift(cat, 200, { ...s, follow: false }), cat);
 });
 
 test('つかんだまま手が止まったら、描画も止めてよい。動けばまた続ける', () => {

@@ -5,7 +5,6 @@ import { height } from '../lib/cat.ts';
 import {
   TAIL_SEGMENT,
   bounce,
-  clasp,
   earFlick,
   eyeOpen,
   foot,
@@ -20,7 +19,7 @@ import {
   type Rig,
   type Vec,
 } from '../lib/cat-rig.ts';
-import { WRENCH, handOf, holdOf, type Wrench } from '../lib/cat-wrench.ts';
+import { WRENCH, type Wrench } from '../lib/cat-wrench.ts';
 import { BALL, type Yarn } from '../lib/cat-yarn.ts';
 import { blend, outline, oval, type Shape } from '../lib/blob.ts';
 
@@ -44,7 +43,7 @@ export interface Coat {
 }
 
 /** 描く範囲（単位）。足もとの原点から、左右、上、下 */
-export const FRAME = { side: 80, up: 112, down: 26 };
+export const FRAME = { side: 92, up: 112, down: 34 };
 
 /** 体の座標から、足もとを原点とする立体の座標へ */
 type At = (f: number, u: number, s: number) => Vec;
@@ -119,9 +118,9 @@ export function drawCat(g: CanvasRenderingContext2D, rig: Rig, cat: Cat, coat: C
   g.translate(0, -air);
   g.lineJoin = 'round';
   g.lineCap = 'round';
-  if (rig.wrench) drawTrail(g, rig.wrench, coat);
-  // 奥から手前へ。しっぽ、奥の脚、胴と手前の脚、巻いたしっぽの先、首輪、打つ前足、頭
-  drawTail(g, tail, coat);
+  // 奥から手前へ。しっぽ、奥の脚、胴と手前の脚、巻いたしっぽの先、首輪、打つ前足、頭。背中を見せている時は、しっぽが最後
+  const away = Math.sin(rig.yaw) < -0.35;
+  if (!away) drawTail(g, tail, coat);
   for (const l of legs.filter((l) => !l.near && !l.raised).sort((a, b) => a.depth - b.depth)) {
     const path = trace(outline(legShapes(l), 3, 2));
     ink(g, path, coat);
@@ -147,15 +146,18 @@ export function drawCat(g: CanvasRenderingContext2D, rig: Rig, cat: Cat, coat: C
   }
   // 打つ前足は顔より後ろに描き、顔を隠さない
   const arms = legs.filter((l) => l.raised).sort((a, b) => a.depth - b.depth);
+  for (const l of arms) drawArm(g, l, coat);
+  // くわえたレンチは、顔が手前を向いていれば顔の前、奥を向いていれば頭の後ろ
   const wrench = rig.wrench;
-  if (wrench) {
-    // 腕、レンチ、足先の順に重ね、柄を隠さずに、両手で握って見せる
-    for (const l of arms) drawArm(g, l, coat);
-    if (wrench.gear !== null) drawNut(g, wrench, coat);
-    drawWrench(g, wrench, coat);
-    for (const l of arms) drawPaw(g, l, coat);
-  } else for (const l of arms) drawArm(g, l, coat);
+  const front = head.f.z > 0.05;
+  if (wrench && !front) drawWrench(g, wrench, coat);
   drawHead(g, rig, head, coat);
+  if (wrench && front) {
+    // 押す時は、柄の先が相手を向くので、端は口の中に収まる
+    drawWrench(g, wrench, coat, !wrench.geared);
+    drawLips(g, head, coat);
+  }
+  if (away) drawTail(g, tail, coat);
   if (yarn) drawYarn(g, yarn, local(yarn), coat);
   g.restore();
 }
@@ -211,18 +213,23 @@ const STRANDS = [
   [9, 9, 12.5, 3.2, 5],
 ] as const;
 
-/** レンチの輪郭。口（左）が開き、柄（右）の端に吊り穴がある。原点は、はさむ所の真ん中 */
-const SPANNER = new Path2D('M-7.6 -4.2A8.7 8.7 0 0 1 6.6 -5.2C8.4 -2.9 10 -2.5 12 -2.5H29A5 5 0 1 1 29 2.5H12C10 2.5 8.4 2.9 6.6 5.2A8.7 8.7 0 0 1 -7.6 4.2L-6 2.9L1.2 3.5L3.2 0L1.2 -3.5L-6 -2.9Z');
+/** レンチの輪郭。口（左）が開き、柄（右）の端は丸い。原点は、はさむ所の真ん中 */
+const SPANNER = new Path2D('M-7.6 -4.2A8.7 8.7 0 0 1 6.6 -5.2C8.4 -2.9 10 -2.5 12 -2.5H37A2.9 2.9 0 0 1 37 2.5H12C10 2.5 8.4 2.9 6.6 5.2A8.7 8.7 0 0 1 -7.6 4.2L-6 2.9L1.2 3.5L3.2 0L1.2 -3.5L-6 -2.9Z');
 
-function drawWrench(g: CanvasRenderingContext2D, w: Wrench, coat: Coat) {
+function drawWrench(g: CanvasRenderingContext2D, w: Wrench, coat: Coat, inside = false) {
+  if (w.geared) drawNut(g, w, coat);
   g.save();
   g.translate(w.x, w.y);
   g.rotate(w.turn);
-  // 持っている所を中心に、手の中から伸びて出てくる
-  const hold = holdOf(w.gear);
-  g.translate(hold, 0);
+  // くわえている所を中心に、口元から伸びて出てくる
+  g.translate(w.grip, 0);
   g.scale(w.size, w.size);
-  g.translate(-hold, 0);
+  g.translate(-w.grip, 0);
+  if (inside) {
+    g.beginPath();
+    g.rect(-20, -20, 20 + w.grip + 1.5, 40);
+    g.clip();
+  }
   g.strokeStyle = coat.ink;
   g.lineWidth = LINE * 1.7;
   g.stroke(SPANNER);
@@ -232,27 +239,9 @@ function drawWrench(g: CanvasRenderingContext2D, w: Wrench, coat: Coat) {
   g.lineWidth = 1.4;
   g.beginPath();
   g.moveTo(12, 0);
-  g.lineTo(26, 0);
+  g.lineTo(WRENCH.long - 3, 0);
   g.stroke();
-  g.fillStyle = coat.ink;
-  disc(g, WRENCH.long - 1.9, 0, 1.7);
   g.restore();
-}
-
-/** 柄の先が通ったあとの、2 本の弧。速く回すほど長く、濃くなる */
-function drawTrail(g: CanvasRenderingContext2D, w: Wrench, coat: Coat) {
-  const back = -Math.sign(w.spin);
-  const k = clamp((Math.abs(w.spin) - 1.5) / 5, 0, 1);
-  if (!k) return;
-  g.globalAlpha = k;
-  g.strokeStyle = coat.steelShade;
-  g.lineWidth = 2;
-  for (const [r, long] of [[WRENCH.long - 1, 0.75], [WRENCH.long - 7, 0.5]]) {
-    g.beginPath();
-    g.arc(w.x, w.y, r, w.turn + back * 0.3, w.turn + back * (0.3 + long * k), back < 0);
-    g.stroke();
-  }
-  g.globalAlpha = 1;
 }
 
 /** 歯車の軸のナット。レンチの口にはまり、歯車と一緒に回る */
@@ -296,7 +285,7 @@ interface Leg {
   near: boolean;
   /** 座って、太ももに隠れている */
   folded: boolean;
-  /** 持ち上げて、打つか、レンチを握っている */
+  /** 持ち上げて、打っている */
   raised: boolean;
   /** 猫パンチが当たった瞬間の強さ */
   hit: number;
@@ -328,11 +317,6 @@ function legsOf(rig: Rig, cat: Cat, unit: number, rump: Vec, chest: Vec, at: At)
         raised: false,
         hit: 0,
       };
-      if (rig.wrench && !hind) {
-        // 手前の手が、口に近い方を握る
-        const grip = handOf(rig.wrench, right === (sideOf(rig) > 0) ? 0 : 1);
-        return { ...leg, ...clasp(leg, grip, clamp(rig.wrench.size, 0, 1)), near: true, raised: true };
-      }
       if (!target || hind || hit?.right !== right) return leg;
       const aim = { x: (target.x - cat.x) / unit, y: (target.y - cat.y) / unit };
       return { ...leg, ...reach(leg, hit, aim, cat.face), near: true, raised: true, hit: hit.hit };
@@ -362,15 +346,6 @@ function drawArm(g: CanvasRenderingContext2D, l: Leg, coat: Coat) {
   const tip = project(l.toe);
   const elbow = project(l.bend);
   if (l.hit > 0) impact(g, tip.x, tip.y, Math.atan2(tip.y - elbow.y, tip.x - elbow.x), l.hit, coat);
-}
-
-/** レンチの柄に掛けた足先 */
-function drawPaw(g: CanvasRenderingContext2D, l: Leg, coat: Coat) {
-  const { x, y } = project(l.toe);
-  g.fillStyle = coat.ink;
-  disc(g, x, y, 4.1 + LINE * 0.8);
-  g.fillStyle = coat.fur;
-  disc(g, x, y, 4.1);
 }
 
 // --- 胴。手前の脚まで含めて、1 つの輪郭にする ---
@@ -727,21 +702,42 @@ function drawFace(g: CanvasRenderingContext2D, rig: Rig, h: Head, coat: Coat, on
       g.ellipse(0, 5.4 + yawn * 1.8, 1 + yawn * 1.6, 0.4 + yawn * 2, 0, 0, 7);
       g.fill();
     } else {
-      g.lineWidth = 1.15;
-      g.beginPath();
-      g.moveTo(-3.2, 2.3);
-      g.quadraticCurveTo(-1.7, 4.2, 0, 2);
-      g.quadraticCurveTo(1.7, 4.2, 3.2, 2.3);
-      g.stroke();
+      return muzzle(g, coat);
     }
-    g.fillStyle = coat.pink;
-    g.beginPath();
-    g.moveTo(-1.9, -0.6);
-    g.quadraticCurveTo(0, -1.3, 1.9, -0.6);
-    g.quadraticCurveTo(1, 1.5, 0, 1.8);
-    g.quadraticCurveTo(-1, 1.5, -1.9, -0.6);
-    g.fill();
+    nose(g, coat);
   });
+}
+
+function nose(g: CanvasRenderingContext2D, coat: Coat) {
+  g.fillStyle = coat.pink;
+  g.beginPath();
+  g.moveTo(-1.9, -0.6);
+  g.quadraticCurveTo(0, -1.3, 1.9, -0.6);
+  g.quadraticCurveTo(1, 1.5, 0, 1.8);
+  g.quadraticCurveTo(-1, 1.5, -1.9, -0.6);
+  g.fill();
+}
+
+/** 閉じた口と鼻 */
+function muzzle(g: CanvasRenderingContext2D, coat: Coat) {
+  g.strokeStyle = coat.ink;
+  g.lineWidth = 1.15;
+  g.beginPath();
+  g.moveTo(-3.2, 2.3);
+  g.quadraticCurveTo(-1.7, 4.2, 0, 2);
+  g.quadraticCurveTo(1.7, 4.2, 3.2, 2.3);
+  g.stroke();
+  nose(g, coat);
+}
+
+/** くわえた物の上にかぶさる、上くちびると鼻 */
+function drawLips(g: CanvasRenderingContext2D, h: Head, coat: Coat) {
+  g.fillStyle = coat.fur;
+  for (const s of [1, -1]) {
+    const lip = project(add(add(add(h.o, h.f, 11.2), h.u, -5), h.s, s * 2.2));
+    disc(g, lip.x, lip.y, 2.9);
+  }
+  decal(g, h, add(add(h.o, h.f, SKULL.f + 0.8), h.u, -4.2), 0, () => muzzle(g, coat));
 }
 
 function whiskers(g: CanvasRenderingContext2D, h: Head, coat: Coat, on: (f: number, u: number, s: number) => Vec) {

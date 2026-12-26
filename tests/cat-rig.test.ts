@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { blend, outline, type Shape } from '../src/lib/blob.ts';
 import {
   ARM,
-  UNIT,
+  biteOf,
   createRig,
   eyeOpen,
   foot,
@@ -17,14 +17,13 @@ import {
   project,
   punch,
   reach,
-  shoulderOf,
   twitch,
   type Cue,
   type Rig,
 } from '../src/lib/cat-rig.ts';
-import { WRENCH, handOf } from '../src/lib/cat-wrench.ts';
+import { WRENCH } from '../src/lib/cat-wrench.ts';
 import { BALL, KNOTS, KNOT_GAP } from '../src/lib/cat-yarn.ts';
-import { SWAT_TIME, advance, asleep, bedtime, moved, partner, poke, wake, type Cat, type Drag, type Part, type Point, type Scene } from '../src/lib/cat.ts';
+import { SWAT_TIME, UNIT, advance, asleep, bedtime, moved, partner, poke, wake, type Cat, type Drag, type Part, type Point, type Scene } from '../src/lib/cat.ts';
 
 const bed: Point = { x: 70, y: 780 };
 const scene = (pointer: Point | null): Scene => ({ bed, pointer, follow: true, drag: null, part: null, scale: 1, width: 1440, height: 900 });
@@ -231,51 +230,100 @@ test('5 種のドラッグとも、始めから座るまで、どのコマでも
   }
 });
 
-test('歯車では、レンチの口が軸に掛かったまま、歯車と同じだけ回る。腕は伸びすぎない', () => {
+/** 4 本の足で立っている姿勢か。座らず、背中はほぼ水平で、頭は立った時より高くない */
+const onFours = ({ pose: p }: Rig) => p.haunch < 0.15 && p.chestU - p.rumpU < 3 && p.headU < 38;
+
+test('歯車では、レンチが軸と口をいつも結び、4 本足のまま、歯車と同じだけ体ごと回る', () => {
   for (const turns of [0.4, -0.7]) {
-    let last: { turn: number; gear: number } | null = null;
+    let held = 0;
     let total = 0;
-    let far = 0;
-    const heads: number[] = [];
-    dragging('wrench', around(turns), 4, 0, (cat, r, part) => {
+    let yaw: number | null = null;
+    let shortest = 99;
+    dragging('wrench', around(turns), 5, 0, (cat, r, part) => {
       const w = r.wrench;
-      if (!w || w.fix < 1) return void (last = null);
+      if (!w || w.fix < 1 || cat.t < 1.2) return;
       const axle = { x: (part!.x - cat.x) / UNIT, y: (part!.y - cat.y) / UNIT };
-      assert.ok(Math.hypot(w.x - axle.x, w.y - axle.y) < 0.01, '軸から離れない');
-      if (last) {
-        const d = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
-        const gone = d(w.turn, last.turn);
-        assert.ok(Math.abs(gone - d(part!.turn, last.gear)) < 1e-6, '歯車と同じだけ回る');
-        total += gone;
-      }
-      last = { turn: w.turn, gear: part!.turn };
-      heads.push(r.pose.headF);
-      const from = project(shoulderOf(r));
-      const hand = handOf(w, 0);
-      far = Math.max(far, Math.hypot(hand.x - from.x, hand.y - from.y));
+      const mouth = project(biteOf(r));
+      const end = { x: w.x + Math.cos(w.turn) * w.grip, y: w.y + Math.sin(w.turn) * w.grip };
+      assert.ok(Math.hypot(end.x - mouth.x, end.y - mouth.y) < 0.01, '口から離れない');
+      assert.ok(Math.hypot(w.x - axle.x, w.y - axle.y) < 2, `軸から離れない ${Math.hypot(w.x - axle.x, w.y - axle.y).toFixed(2)}`);
+      shortest = Math.min(shortest, w.grip);
+      assert.ok(onFours(r), `立ち上がらない ${JSON.stringify(r.pose)}`);
+      if (yaw !== null) total += r.yaw - yaw;
+      yaw = r.yaw;
+      held++;
     });
-    assert.ok(Math.abs(total) > Math.PI * 4 * Math.abs(turns), `${total.toFixed(1)} ラジアン回した`);
-    assert.equal(Math.sign(total), Math.sign(turns));
-    assert.ok(far < 27, `いちばん伸びた腕 ${far.toFixed(1)}`);
-    assert.ok(Math.max(...heads) - Math.min(...heads) > 6, '体も一緒に揺れる');
+    assert.ok(held > 200);
+    assert.ok(Math.abs(total / ((held - 1) * DT) / (Math.PI * 2) - turns) < 0.05, `体も 1 秒に ${turns} 回まわる: ${(total / (held * DT) / (Math.PI * 2)).toFixed(2)}`);
+    assert.ok(shortest > WRENCH.hold - 9, `柄の長さがほぼ保たれる ${shortest.toFixed(1)}`);
   }
 });
 
-test('押す時は、レンチの口がつまみの縁に当たり続け、離すとしまう', () => {
+test('つまみを押す時は、レンチが縁と口をいつも結び、4 本足のまま歩き、離すとしまう', () => {
   for (const v of [60, 250, 450]) {
     let held = 0;
     let off = 0;
+    let walked = 0;
     const path = (t: number) => ({ x: 600, y: 450 + Math.sin((t * v) / 90) * 90 });
     const { rig } = dragging('push', path, 3, 0.4, (cat, r) => {
       if (cat.mode !== 'drag' || cat.t < 0.6) return;
       const p = r.seen!;
       const w = r.wrench!;
+      const mouth = project(biteOf(r));
       assert.equal(w.size, 1);
+      assert.ok(Math.hypot(w.x + Math.cos(w.turn) * w.grip - mouth.x, w.y + Math.sin(w.turn) * w.grip - mouth.y) < 0.01, '口から離れない');
+      assert.ok(onFours(r), `${v}: 立ち上がらない ${JSON.stringify(r.pose)}`);
       off = Math.max(off, Math.abs(Math.hypot(w.x - (p.x - cat.x) / UNIT, w.y - (p.y - cat.y) / UNIT) - WRENCH.rim));
+      if ([true, false].some((hind) => [true, false].some((right) => foot(r, hind, right).u > 1))) walked++;
       held++;
     });
-    assert.ok(held > 120 && off < 0.01, `${v}px/秒: 離れた幅 ${off.toFixed(2)}`);
+    assert.ok(held > 120 && off < 6, `${v}px/秒: 離れた幅 ${off.toFixed(2)}`);
+    assert.ok(walked > held * 0.6, `足を運ぶ ${walked} / ${held}`);
     assert.equal(rig.wrench, null);
+  }
+});
+
+test('押して歩く間も、軸のまわりを回る間も、着いている足は画面の上でほとんど滑らない', () => {
+  const slip = (drag: Drag, path: (t: number) => Point) => {
+    let last: { x: number; y: number; at: Point; u: number }[] = [];
+    let [slid, gone] = [0, 0];
+    dragging(drag, path, 4, 0, (cat, r) => {
+      if (cat.t < 1.5) return;
+      const now = [0, 1, 2, 3].map((i) => {
+        const f = foot(r, i < 2, i % 2 === 0);
+        const p = project(place(r, f.f, f.u, f.s));
+        return { x: cat.x / UNIT + p.x, y: cat.y / UNIT + p.y, at: { x: cat.x / UNIT, y: cat.y / UNIT }, u: f.u };
+      });
+      now.forEach((n, i) => {
+        const b = last[i];
+        if (!b || n.u > 0 || b.u > 0) return;
+        slid += Math.hypot(n.x - b.x, n.y - b.y);
+        gone += Math.hypot(n.at.x - b.at.x, n.at.y - b.at.y);
+      });
+      last = now;
+    });
+    return slid / gone;
+  };
+  const up = (v: number) => (t: number) => ({ x: 600, y: 700 - t * v });
+  const cases: [string, number, number][] = [
+    ['上へ 40px/秒', slip('push', up(40)), 0.2],
+    ['上へ 110px/秒', slip('push', up(110)), 0.2],
+    ['下へ 80px/秒', slip('push', (t) => ({ x: 600, y: 300 + t * 80 })), 0.2],
+    ['時計回り 0.25 回/秒', slip('wrench', around(0.25)), 0.3],
+    ['反時計回り 0.5 回/秒', slip('wrench', around(-0.5)), 0.35],
+  ];
+  for (const [name, got, most] of cases) assert.ok(got < most, `${name}: 進みに対する滑り ${got.toFixed(2)}`);
+});
+
+test('歯車を背中向きで離しても、手前を通って振り返り、ぐるぐる回り続けない', () => {
+  for (const seconds of [2, 2.4, 2.8, 3.2, 3.6]) {
+    const yaws: number[] = [];
+    const { cat } = dragging('wrench', around(0.7), seconds, 1.2, (c, r) => c.mode !== 'drag' && yaws.push(r.yaw));
+    assert.equal(cat.haul, null);
+    let turned = 0;
+    for (let i = 2; i < yaws.length; i++) turned += Math.abs(yaws[i] - yaws[i - 1]);
+    assert.ok(turned < Math.PI * 1.4, `${seconds} 秒: ${turned.toFixed(1)} ラジアン`);
+    assert.ok(yaws.slice(-10).every((y) => y > -0.4 && y < Math.PI + 0.4));
   }
 });
 

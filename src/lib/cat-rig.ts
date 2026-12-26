@@ -6,19 +6,16 @@ import {
   DROWSY_AFTER,
   HOP_CROUCH,
   HOP_TIME,
+  PITCH,
   SWAT_TIME,
+  UNIT,
   WAKE_TIME,
   type Cat,
   type Part,
   type Point,
 } from './cat.ts';
-import { WRENCH, createWrench, holdOf, moveWrench, type Wrench } from './cat-wrench.ts';
+import { WRENCH, createWrench, gap, moveWrench, type Wrench } from './cat-wrench.ts';
 import { createYarn, moveYarn, type Yarn } from './cat-yarn.ts';
-
-/** 画面を見下ろす角度。床に立つ猫を、少し上から見る */
-export const PITCH = 0.36;
-/** 長さの単位 1 あたりの px（PC の大きさ） */
-export const UNIT = 1.12;
 
 const POSE = {
   /** 腰と胸の位置と太さ */
@@ -29,8 +26,6 @@ const POSE = {
   haunch: 0,
   /** 後ろ足と前足の置き場所 */
   hindF: 0, hindS: 0, foreF: 0, foreS: 0,
-  /** 後ろ足を前後に開く幅。手前の足が後ろ */
-  lunge: 0,
   /** しっぽの付け根の高さ、付け根と先の仰角、体に巻きつく角度 */
   tailU: 0, tailUp: 0, tipUp: 0, tailWrap: 0, tipWrap: 0,
   /** 目の開き、耳の倒し、口の開き、目の丸さ（驚いた時や、夢中な時に 1） */
@@ -43,21 +38,21 @@ const KEYS = Object.keys(POSE) as Key[];
 const STAND: Pose = {
   rumpF: -11, rumpU: 19, rumpR: 10.5, chestF: 8, chestU: 20, chestR: 10,
   headF: 17, headU: 36, headS: 0, nod: 0.05, roll: 0,
-  haunch: 0, hindF: -12, hindS: 5.5, foreF: 9.5, foreS: 5, lunge: 0,
+  haunch: 0, hindF: -12, hindS: 5.5, foreF: 9.5, foreS: 5,
   tailU: 24, tailUp: 0.75, tipUp: 1.6, tailWrap: 0, tipWrap: 0,
   lids: 1, ears: 0, mouth: 0, wide: 0,
 };
 const SIT: Pose = {
   rumpF: -7, rumpU: 11.5, rumpR: 12, chestF: 2, chestU: 23, chestR: 9.5,
   headF: 6, headU: 41, headS: 0, nod: 0, roll: 0,
-  haunch: 1, hindF: 4.5, hindS: 9, foreF: 9.5, foreS: 4, lunge: 0,
+  haunch: 1, hindF: 4.5, hindS: 9, foreF: 9.5, foreS: 4,
   tailU: 4, tailUp: 0.05, tipUp: 0.12, tailWrap: 1.25, tipWrap: 3.75,
   lids: 1, ears: 0, mouth: 0, wide: 0,
 };
 const CURL: Pose = {
   rumpF: -13, rumpU: 11, rumpR: 13, chestF: 5, chestU: 10.5, chestR: 11.5,
   headF: 15, headU: 13.5, headS: 6, nod: -0.1, roll: 0.2,
-  haunch: 0.8, hindF: -2, hindS: 9, foreF: 15, foreS: 5, lunge: 0,
+  haunch: 0.8, hindF: -2, hindS: 9, foreF: 15, foreS: 5,
   tailU: 4, tailUp: 0, tipUp: 0, tailWrap: 1.1, tipWrap: 3.5,
   lids: 0, ears: 0.12, mouth: 0, wide: 0,
 };
@@ -85,12 +80,12 @@ const PICK: Pose = { ...STAND, rumpU: 20, chestF: 9, chestU: 14.5, headF: 21, he
 const CARRY: Pose = { ...STAND, chestU: 19, headF: 18.5, headU: 32.5, nod: 0.1, tailUp: 1.05, tipUp: 1.55, ears: 0.05 };
 /** 毛糸玉を床へ置く */
 const PUT: Pose = { ...SIT, chestF: 4.5, chestU: 19, headF: 13.5, headU: 28.5, nod: -0.36 };
-/** レンチで押す。後ろ足で立って前のめりになり、両手でレンチを構える */
-const PUSH: Pose = { ...STAND, rumpF: -11, rumpU: 16.5, rumpR: 11, chestF: 1.5, chestU: 28, chestR: 9.5, headF: 7, headU: 44.5, nod: 0.04, haunch: 0.3, hindF: -8, hindS: 7, foreF: 8, lunge: 6.5, tailU: 19, tailUp: 0.45, tipUp: 1.35, ears: 0.1, wide: 0.35 };
-/** ぐっと力をこめた瞬間。頭を下げて、体ごと押し込む */
-const HEAVE: Pose = { ...PUSH, rumpF: -13, rumpU: 15.5, chestF: 5.5, chestU: 26, headF: 12.5, headU: 40.5, nod: -0.12, haunch: 0.4, hindF: -11, lunge: 8.5, tailUp: 0.7, tipUp: 1.5, ears: 0.8, lids: 0.6, wide: 0 };
-/** レンチを回す。座って伸び上がり、両手で持つ。体は、手の動きにつれて turning で動かす */
-const CRANK: Pose = { ...SIT, rumpF: -8, chestF: 0.5, chestU: 24, headF: 2.5, headU: 43, foreF: 8, tailUp: 0.2, tipUp: 0.9, tailWrap: 0.5, tipWrap: 1.2, ears: -0.05, wide: 0.7 };
+/** レンチをくわえて押す。4 本の足で立ち、頭を少し下げて前のめりに歩く */
+const HAUL: Pose = { ...STAND, rumpU: 19.5, chestF: 9, chestU: 17.5, headF: 19.5, headU: 31, nod: -0.08, hindF: -14, tailU: 24.5, tailUp: 0.7, tipUp: 1.35, ears: 0.1, wide: 0.35 };
+/** ぐっと力をこめた瞬間。足の置き場はそのままに、胸を沈めて体ごと押し込む */
+const HEAVE: Pose = { ...HAUL, rumpF: -12, rumpU: 19, chestF: 10.5, chestU: 14.5, headF: 21, headU: 28, nod: -0.14, tailUp: 0.9, tipUp: 1.5, ears: 0.75, lids: 0.62, wide: 0 };
+/** 手が止まったら、4 本の足を開いて踏ん張り、くわえたまま待つ */
+const BRACE: Pose = { ...HAUL, rumpF: -12.5, rumpU: 17.5, chestU: 17, headU: 30.5, hindF: -16, hindS: 7, foreF: 13, foreS: 6.5, tailUp: 0.5, tipUp: 1.2, wide: 0.6 };
 /** 天体模型を眺める。胸を起こし、少し見上げて、口元をゆるめる */
 const GAZE: Pose = { ...SIT, chestF: 1, chestU: 24, headF: 4, headU: 42.5, nod: 0.1, tailWrap: 0.75, tipWrap: 1.9, tailUp: 0.1, tipUp: 0.75, ears: -0.2, mouth: 0.2, wide: 0.9 };
 /** 手が止まったら、うっとりと目を細める */
@@ -159,6 +154,11 @@ export interface Rig {
   /** 見ているカーソルの位置（画面の px）と、最近の動きの激しさ（0〜1） */
   seen: Point | null;
   stir: number;
+  /** レンチをくわえている間の、体が回る速さ（ラジアン/秒）と、直前の体の向き */
+  turning: number;
+  led: number | null;
+  /** 足が着いている間の、体の進み（単位）。x が画面の右、z が手前 */
+  tread: { x: number; z: number; time: number } | null;
   /** レンチを押し込む動きの拍。1 で、ひと押し */
   beat: number;
   /** 眺めている星の、輪の上の位置（ラジアン） */
@@ -170,6 +170,9 @@ export interface Rig {
 }
 
 const TAIL = 8;
+/** レンチを押して歩く時の、足運びの速さの上限（単位/秒）と、足の開きの上限 */
+const TROT = 235;
+const STEP = 25;
 export const TAIL_SEGMENT = 5.1;
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -241,16 +244,13 @@ function along(cat: Cat, rig?: Rig): { pose: Pose; rate: number } {
     return { pose: blend(CARRY, { ...CARRY, headF: 21, headU: 30.5, tailUp: 0.6, tipUp: 1.1, ears: 0.3 }, run), rate: 15 };
   }
   const chase: Pose = { ...STAND, headF: 19, headU: 34, tailUp: 0.5, tipUp: 1, ears: 0.25 * run, wide: 0.5 };
-  if (cat.drag === 'push') {
-    const lean = cat.shove?.lean ?? 0;
-    const hold = blend(PUSH, HEAVE, clamp(heave(beat) * (0.3 + stir), 0, 1));
-    // 上へ押す時は伸び上がり、下へ押す時は上からのしかかる
-    hold.headU -= lean * (lean < 0 ? 3 : 2);
-    hold.chestU -= lean * (lean < 0 ? 2.5 : 1.5);
-    hold.chestF += Math.max(lean, 0) * 2;
-    return { pose: rig?.wrench ? hold : chase, rate: 17 };
+  if (cat.haul) {
+    if (!cat.haul.on) return { pose: chase, rate: 17 };
+    // 進んでいる間は歩き、止まったら踏ん張る。押す向きに合わせて、頭を上げ下げする
+    const pose = blend(blend(BRACE, HAUL, ramp(v, 8, 50)), HEAVE, clamp(heave(beat) * (0.25 + stir) * 0.8, 0, 1));
+    if (cat.drag === 'push') pose.headU -= cat.haul.lean * 1.5;
+    return { pose, rate: 17 };
   }
-  if (cat.drag === 'wrench') return { pose: blend(turning(cat, rig), chase, ramp(v, 50, 170)), rate: 21 };
   if (cat.drag === 'watch') {
     const pose = blend(GAZE, DREAMY, ramp(cat.still, 0.9, 1.8));
     // 星を追って、ゆっくり首をかしげる
@@ -261,34 +261,18 @@ function along(cat: Cat, rig?: Rig): { pose: Pose; rate: number } {
   return { pose: blend(STALK, { ...STALK, rumpU: 17.5, chestU: 16, headU: 28, haunch: 0, tailUp: 0.2, tipUp: 0.7 }, ramp(v, 160, 380)), rate: 14 };
 }
 
-/** レンチを回す姿勢。手が軸のまわりをめぐるのにつれて、胸と頭も小さな輪を描く */
-function turning(cat: Cat, rig?: Rig): Pose {
-  const w = rig?.wrench;
-  if (!w) return CRANK;
-  const far = holdOf(w.gear) + WRENCH.step / 2;
-  const fore = Math.cos(w.turn) * cat.face * far * w.fix;
-  const up = -Math.sin(w.turn) * far * w.fix;
-  return {
-    ...CRANK,
-    rumpF: CRANK.rumpF + fore * 0.12,
-    chestF: CRANK.chestF + fore * 0.5,
-    chestU: CRANK.chestU + up * 0.22,
-    headF: CRANK.headF + fore * 0.56,
-    headU: CRANK.headU + up * 0.3,
-    roll: (-fore * 0.12) / far,
-    // 力のいる、押し下げる間だけ耳を伏せる
-    ears: CRANK.ears + clamp(-up / far, 0, 1) * 0.35 * rig.stir,
-  };
-}
-
 /** 足を運んで進む状態か */
 const strides = (cat: Cat) => cat.mode === 'walk' || cat.mode === 'home' || cat.mode === 'drag';
-/** 座っている状態か。歯車を回す時と天体模型を眺める時も、着けば座る */
+/** レンチをくわえて、相手に掛けているか */
+const hauling = (cat: Cat) => (cat.mode === 'drag' && cat.haul?.on ? cat.haul : null);
+/** 座っている状態か。天体模型を眺める時も、着けば座る */
 const sits = (cat: Cat) =>
-  cat.mode === 'sit' || cat.mode === 'swat' || cat.mode === 'drop' || ((cat.drag === 'wrench' || cat.drag === 'watch') && Math.hypot(cat.vx, cat.vy) < 60);
+  cat.mode === 'sit' || cat.mode === 'swat' || cat.mode === 'drop' || (cat.drag === 'watch' && Math.hypot(cat.vx, cat.vy) < 60);
 
-/** 体の向き。まっすぐ奥は向かず、いつも少し手前を見せる。左右は手前を通って振り返る */
+/** 体の向き。まっすぐ奥は向かず、いつも少し手前を見せる。左右は手前を通って振り返る。レンチをくわえている間だけは、ぐるりと回る */
 function heading(cat: Cat): number {
+  const haul = hauling(cat);
+  if (haul) return haul.yaw;
   const right = cat.face === 1;
   if (strides(cat)) {
     // 相手を見すえて付き合う間は、縦に動いても、正面や奥を向かない
@@ -298,7 +282,7 @@ function heading(cat: Cat): number {
       const slope = clamp(a, -0.36, 1.35);
       return right ? slope : Math.PI - slope;
     }
-    const turn = cat.drag === 'watch' ? 0.5 : cat.drag === 'wrench' ? 0.45 : cat.drag === 'push' ? 0.3 : 0.35;
+    const turn = cat.drag === 'watch' ? 0.5 : 0.35;
     return right ? turn : Math.PI - turn;
   }
   const open = cat.mode === 'sleep' ? 0.5 : cat.mode === 'nap' ? 0.2 : cat.mode === 'hop' ? 0.15 : cat.mode === 'wake' ? 0.8 : 0.72;
@@ -308,6 +292,9 @@ function heading(cat: Cat): number {
 /** 頭を向ける先。カーソルを見る。カーソルが無ければ、手前をぼんやり見る */
 function gaze(cat: Cat, cue: Cue, yaw: number, rig?: Rig): { look: number; tilt: number } {
   const right = cat.face === 1;
+  // くわえたレンチと一緒に、頭も体の向く方へ
+  const haul = hauling(cat);
+  if (haul) return { look: yaw + haul.look - haul.yaw, tilt: cat.drag === 'push' ? -haul.lean * 0.12 : 0 };
   if (cat.mode === 'sleep' || cat.mode === 'nap') return { look: right ? 1.1 : Math.PI - 1.1, tilt: 0 };
   // 置いた毛糸玉を、少しだけ見下ろす
   if (cat.mode === 'drop' && cat.drag === 'carry' && cat.t < 0.4) return { look: yaw, tilt: -0.2 };
@@ -387,6 +374,9 @@ export function createRig(cat: Cat): Rig {
     mode: cat.mode,
     seen: null,
     stir: 0,
+    turning: 0,
+    led: null,
+    tread: null,
     beat: 0,
     orbit: 0.4,
     wiggle: 0,
@@ -436,8 +426,6 @@ function step(rig: Rig, cat: Cat, cue: Cue, dt: number): boolean {
       rig.beat = 0;
       rig.blink = 0;
     }
-    // レンチをしまい、前足から着地する
-    if (rig.mode === 'drag' && cat.drag === 'push') rig.squashSpeed -= 3;
     rig.mode = cat.mode;
   }
 
@@ -450,7 +438,7 @@ function step(rig: Rig, cat: Cat, cue: Cue, dt: number): boolean {
     rest = Math.max(rest, Math.abs(pose[key] - v), Math.abs(s) * 0.2);
   }
 
-  const face = heading(cat);
+  const face = lead(rig, cat, dt);
   [rig.yaw, rig.yawSpeed] = spring(rig.yaw, rig.yawSpeed, face, cat.mode === 'hop' ? 16 : 11, 0.92, dt);
   const eye = gaze(cat, cue, rig.yaw, rig);
   // 頭は体より先に向く
@@ -459,16 +447,21 @@ function step(rig: Rig, cat: Cat, cue: Cue, dt: number): boolean {
   rig.tilt += (eye.tilt - rig.tilt) * quick;
   rest = Math.max(rest, Math.abs(face - rig.yaw) * 10, Math.abs(eye.look - rig.look) * 10, Math.abs(eye.tilt - rig.tilt) * 10);
 
-  // 歩き。奥や手前へ進む時は、床が縮んで見えるぶん足を速める
-  const v = Math.hypot(cat.vx, cat.vy * 1.5) / cue.unit;
+  // 歩き。奥や手前へ進む時は、床が縮んで見えるぶん足を速める。レンチを押す間は、足が滑らないよう、縮みをそのまま戻す
+  const haul = hauling(cat);
+  const deep = haul ? 1 / SIN : 1.5;
+  const v = Math.hypot(cat.vx, cat.vy * deep) / cue.unit;
   const walking = strides(cat) && v > 8;
-  rig.pace = walking ? v : rig.pace * Math.exp(-dt * 14);
-  if (walking) rig.course = Math.atan2(cat.vy * 1.5, cat.vx);
+  // 押す間は駆け足にせず、小またで速く運ぶ
+  rig.pace = walking ? (haul ? Math.min(v, TROT) : v) : rig.pace * Math.exp(-dt * 14);
+  if (walking) rig.course = Math.atan2(cat.vy * deep, cat.vx);
   // その場で向きを変える時も、足を踏みかえる
   const turning = !walking && (cat.mode === 'walk' || cat.mode === 'sit' || cat.mode === 'drag') && Math.abs(rig.yawSpeed) > 2.2;
   const { duty, stride } = gaitOf(rig.pace);
   rig.gait += ((walking ? clamp(v / 40, 0.35, 1) : turning ? 0.3 : 0) - rig.gait) * (1 - Math.exp(-dt * 13));
-  if (walking) rig.phase += Math.min((v * duty) / stride, 5.2) * dt;
+  const beats = Math.min((rig.pace * duty) / stride, 5.2);
+  rig.tread = haul && beats > 0 ? { x: cat.vx / cue.unit, z: (cat.vy / cue.unit) * deep, time: duty / beats } : null;
+  if (walking) rig.phase += beats * dt;
   else if (rig.gait > 0.02) rig.phase += 2.6 * dt;
   rest = Math.max(rest, rig.gait * 2);
 
@@ -510,6 +503,27 @@ function step(rig: Rig, cat: Cat, cue: Cue, dt: number): boolean {
   return rest > 0.12 || rig.blink > 0 || rig.flick > 0;
 }
 
+/** 体を向ける先。レンチをくわえている間は、体が回るのに遅れず付いて回る。離したら、手前を通って振り返れる範囲へ数え直す */
+function lead(rig: Rig, cat: Cat, dt: number): number {
+  const face = heading(cat);
+  if (!hauling(cat)) {
+    if (rig.led !== null) {
+      const spare = Math.PI * 2 * Math.floor((rig.yaw + Math.PI / 2) / (Math.PI * 2));
+      rig.yaw -= spare;
+      rig.look -= spare;
+    }
+    rig.led = null;
+    rig.turning = 0;
+    return face;
+  }
+  const turned = rig.led === null ? 0 : face - rig.led;
+  rig.led = face;
+  rig.yaw += turned;
+  rig.look += turned;
+  rig.turning = dt > 0 ? turned / dt : 0;
+  return rig.yaw + gap(rig.yaw, face);
+}
+
 /** カーソルの動きを感じ取り、ドラッグに付き合う動きの拍を進める */
 function feel(rig: Rig, cat: Cat, cue: Cue, dt: number): number {
   const p = cue.pointer;
@@ -521,7 +535,7 @@ function feel(rig: Rig, cat: Cat, cue: Cue, dt: number): number {
   }
   rig.seen = p && { ...p };
   rig.stir *= Math.exp(-dt * 1.5);
-  const busy = cat.mode === 'drag' && cat.drag === 'push' ? ramp(rig.stir, 0.02, 0.3) : 0;
+  const busy = cat.mode === 'drag' && hauling(cat) ? ramp(rig.stir, 0.02, 0.3) : 0;
   // 手が止まったら、拍の区切りまで進めてから休む
   if (busy > 0.05 || rig.beat % 1 > 0.04) rig.beat += dt * 1.7;
   const eyeing = cat.mode === 'drag' && cat.drag === 'peek' && cat.rest > 0.3 && cat.still < 2.2 ? 1 : 0;
@@ -529,30 +543,20 @@ function feel(rig: Rig, cat: Cat, cue: Cue, dt: number): number {
   return Math.max(rig.wiggle, rig.stir * 0.5);
 }
 
-/** レンチを取り出し、相手に掛けて、しまう */
+/** レンチをくわえて取り出し、相手に掛けて、しまう */
 function holdWrench(rig: Rig, cat: Cat, cue: Cue, dt: number): number {
-  const drag = cat.mode === 'drag' && (cat.drag === 'push' || cat.drag === 'wrench') ? cat.drag : null;
-  if (!drag && !rig.wrench) return 0;
+  const held = hauling(cat) !== null;
+  if (!held && !rig.wrench) return 0;
+  const mouth = project(biteOf(rig));
+  const geared = cat.drag === 'wrench';
   const p = cue.partner;
-  const shoulder = project(shoulderOf(rig));
-  const at = drag && p ? { x: (p.x - cat.x) / cue.unit, y: (p.y - cat.y) / cue.unit } : null;
-  const far = at ? Math.hypot(at.x - shoulder.x, at.y - shoulder.y) : Infinity;
-  // 着くまでは 4 本の足で走る。取り出すのは、相手がそばに来てから
-  const gear = drag === 'wrench' && cue.part ? cue.part.turn : null;
-  const ready = far < WRENCH.draw && (drag === 'push' || cat.rest > 0);
-  if (!rig.wrench && !ready) return 0;
-  rig.wrench ??= createWrench(shoulder, cat.face, gear);
-  const mount = far < WRENCH.reach ? at : null;
-  rig.wrench = moveWrench(rig.wrench, { held: drag !== null && far < WRENCH.lose, shoulder, face: cat.face, mount, gear }, dt);
+  const at = held && p ? { x: (p.x - cat.x) / cue.unit, y: (p.y - cat.y) / cue.unit } : null;
+  const mount = at && Math.hypot(at.x - mouth.x, at.y - mouth.y) < WRENCH.long + WRENCH.rim + 14 ? at : null;
+  rig.wrench ??= createWrench(mouth, cat.face, geared);
+  rig.wrench = moveWrench(rig.wrench, { held, mouth, face: cat.face, mount, geared }, dt);
   const w = rig.wrench;
-  return w ? Math.max(Math.abs((drag ? 1 : 0) - w.size), Math.abs((mount ? 1 : 0) - w.fix)) : 0;
+  return w ? Math.max(Math.abs((held ? 1 : 0) - w.size), Math.abs((mount ? 1 : 0) - w.fix)) : 0;
 }
-
-/** 両肩の真ん中 */
-export const shoulderOf = (rig: Rig): Vec => {
-  const wave = bounce(rig);
-  return place(rig, rig.pose.chestF + 1.5 + wave.reach, rig.pose.chestU + wave.chest - 3, 0);
-};
 
 /** 毛糸玉をくわえ、運び、放す */
 function carryYarn(rig: Rig, cat: Cat, unit: number, dt: number): number {
@@ -586,7 +590,7 @@ function offsetOf(hind: boolean, right: boolean, v: number): number {
 export function foot(rig: Rig, hind: boolean, right: boolean): Foot {
   const p = rig.pose;
   const s = (hind ? p.hindS : p.foreS) * (right ? 1 : -1);
-  const f = hind ? p.hindF - p.lunge * Math.cos(rig.yaw) * (right ? 1 : -1) : p.foreF;
+  const f = hind ? p.hindF : p.foreF;
   if (rig.gait < 0.01) return { f, u: 0, s };
   const { duty, stride, run } = gaitOf(rig.pace);
   const at = (((rig.phase + offsetOf(hind, right, rig.pace)) % 1) + 1) % 1;
@@ -598,6 +602,17 @@ export function foot(rig: Rig, hind: boolean, right: boolean): Foot {
     const k = (at - duty) / (1 - duty);
     along = -0.5 + ease(k);
     u = Math.sin(Math.PI * k ** 0.85) * mix(5.5, 10, run);
+  }
+  if (rig.tread) {
+    // 体が回りながら進むので、足ごとに、床の上を動く速さが違う
+    const c = Math.cos(rig.yaw);
+    const n = Math.sin(rig.yaw);
+    const { x, z, time } = rig.tread;
+    const df = (x * c + z * n - rig.turning * s) * time;
+    const ds = (z * c - x * n + rig.turning * f) * time;
+    // 奥行きは縮んで見えるので、画面での開きが同じになるまで広げてよい
+    const wide = Math.max(1, Math.hypot(df * c - ds * n, (df * n + ds * c) * 0.42) / STEP);
+    return { f: f + ((along * df) / wide) * amp, u: u * amp, s: s + ((along * ds) / wide) * amp };
   }
   const swing = rig.pace > 8 ? along * stride * amp : 0;
   const turn = rig.course - rig.yaw;
@@ -659,16 +674,7 @@ export function reach(leg: { root: Vec; bend: Vec; end: Vec; toe: Vec }, hit: { 
   const tip = { x: wrist.x + ((wrist.x - elbow.x) / n) * 1.6, y: wrist.y + ((wrist.y - elbow.y) / n) * 1.6, z: wrist.z };
   return { bend: elbow, end: wrist, toe: between(toe, tip, hit.lift) };
 }
-/** レンチを握る前足の、ひじ・足首・つま先。grip は足もとから握る所まで、k は握っている度合い */
-export function clasp(leg: { root: Vec; bend: Vec; end: Vec; toe: Vec }, grip: Point, k: number) {
-  const { root, bend, end, toe } = leg;
-  const z = root.z + 7;
-  const paw = { x: grip.x, y: (z * SIN - grip.y) / COS, z };
-  const middle = between(root, paw, 0.5);
-  // 近いほど、ひじを深く曲げる
-  const slack = Math.max(0, 18 - Math.hypot(paw.x - root.x, paw.y - root.y)) * 0.5;
-  return { bend: between(bend, { ...middle, y: middle.y - 2 - slack }, k), end: between(end, paw, k), toe: between(toe, paw, k) };
-}
+
 const between = (a: Vec, b: Vec, k: number): Vec => ({ x: mix(a.x, b.x, k), y: mix(a.y, b.y, k), z: mix(a.z, b.z, k) });
 
 /** 体の座標を、猫の足もとを原点とする立体の座標へ */
@@ -721,6 +727,12 @@ export const sway = (rig: Rig) => Math.sin(rig.time * 15) * 2.1 * rig.wiggle;
 export function mouthOf(rig: Rig): Vec {
   const { o, f, u } = headOf(rig);
   return { x: o.x + f.x * 15 - u.x * 13, y: o.y + f.y * 15 - u.y * 13, z: o.z + f.z * 15 - u.z * 13 };
+}
+
+/** レンチの柄をくわえる、口先の位置 */
+export function biteOf(rig: Rig): Vec {
+  const { o, f, u } = headOf(rig);
+  return { x: o.x + f.x * 14 - u.x * 7.5, y: o.y + f.y * 14 - u.y * 7.5, z: o.z + f.z * 14 - u.z * 7.5 };
 }
 
 /** 開いた目の割合。姿勢、まばたき、薄目を合わせる */

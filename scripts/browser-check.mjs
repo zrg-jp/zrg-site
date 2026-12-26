@@ -2057,6 +2057,68 @@ async function catPc(t) {
   await catShy(t);
 }
 
+/** スクロールすると、外の猫は紙と一緒に流されて、歩いて戻る。寝床の猫は耳を振るだけ */
+async function catScroll(t) {
+  const { page } = t;
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  const wheel = (dy) => page.mouse.wheel(0, dy);
+  await page.waitForTimeout(1500);
+  // 眠っている猫は、動かずに耳だけ振り、すぐ描画を止める
+  const still = await cat.pixels(page);
+  const at = await cat.feet(page);
+  await wheel(150);
+  const seen = new Set();
+  for (let i = 0; i < 10; i++) {
+    await page.waitForTimeout(25);
+    seen.add((await cat.pixels(page)).sum);
+  }
+  const f = await cat.feet(page);
+  t.ok('寝ている猫は、スクロールで耳を振るだけで動かない', seen.size > 2 && (await cat.mode(page)) === 'sleep' && Math.hypot(f.x - at.x, f.y - at.y) < 1, `${seen.size} 通りの絵`);
+  await page.waitForTimeout(900);
+  const rested = (await cat.pixels(page)).sum;
+  await wheel(100);
+  await page.waitForTimeout(30);
+  await wheel(100);
+  await page.waitForTimeout(1200);
+  const a = (await cat.pixels(page)).sum;
+  await page.waitForTimeout(400);
+  t.ok('耳を振ったあとは、描画を止める', a === (await cat.pixels(page)).sum && a === rested && still.painted > 0);
+
+  await page.locator('[data-cat-bed]').click();
+  await cat.until(t, 'sit');
+  await page.mouse.move(700, 400);
+  await page.mouse.move(760, 420, { steps: 5 });
+  await cat.until(t, 'walk', 5000);
+  await cat.until(t, 'sit', 8000);
+  await page.waitForTimeout(500);
+  const home = await cat.feet(page);
+  for (const dy of [260, -200]) {
+    await page.evaluate(() => {
+      window.__ys = [];
+      const e = document.querySelector('[data-cat]');
+      const read = () => window.__ys.push(Number(e.style.getPropertyValue('--y'))) < 60 && requestAnimationFrame(read);
+      read();
+    });
+    await wheel(dy);
+    await t.until(() => window.__ys.length >= 60, null, 5000);
+    const moved = (await page.evaluate(() => window.__ys)).map((y) => y - home.y);
+    const far = dy > 0 ? Math.min(...moved) : Math.max(...moved);
+    t.ok(`${dy}px スクロールすると、猫も紙と一緒に流される`, Math.sign(far) === -Math.sign(dy) && Math.abs(far) > Math.abs(dy) * 0.4 && Math.abs(far) <= Math.abs(dy) + 2, `${far.toFixed(0)}px`);
+    await t.shot('scroll' + dy);
+    await cat.until(t, 'sit', 6000);
+    await page.waitForTimeout(400);
+    const back = await cat.feet(page);
+    t.ok('流された猫は、カーソルのそばへ歩いて戻る', Math.hypot(back.x - home.x, back.y - home.y) < 32, JSON.stringify({ home, back }));
+  }
+  await cat.until(t, 'nap', 9000);
+  const nap = await cat.feet(page);
+  await wheel(200);
+  await page.waitForTimeout(300);
+  const g = await cat.feet(page);
+  t.ok('昼寝の猫は、スクロールで流されも起きもしない', (await cat.mode(page)) === 'nap' && Math.hypot(g.x - nap.x, g.y - nap.y) < 2);
+}
+
 /** 押す所に重なる間は、寝床が猫ごと引っ込む */
 async function catShy(t) {
   const { page } = t;
@@ -2188,7 +2250,25 @@ async function catDrag(t) {
   const gear = await center('[data-gear="0"]');
   const turned = await angle();
   await drag('gear', { x: gear.x + 70, y: gear.y }, { x: gear.x, y: gear.y + 70 }, 'wrench', async () => {
-    await stays('gear', 'wrench', gear, 60);
+    // 軸のまわりを 1 周させると、猫も上下左右を回る。画面のどこを回しても、歯車から離れない
+    const orbit = async (name, radius) => {
+      const at = [];
+      for (let i = 0; i <= 48; i++) {
+        const a = Math.PI / 2 + (i * Math.PI) / 24;
+        await page.mouse.move(gear.x + Math.cos(a) * radius, Math.max(8, gear.y + Math.sin(a) * radius));
+        await page.waitForTimeout(40);
+        const { x, y } = await page.locator('[data-cat]').evaluate((e) => ({ x: Number(e.style.getPropertyValue('--x')), y: Number(e.style.getPropertyValue('--y')) }));
+        at.push([x - gear.x, y - gear.y]);
+        if (i % 12 === 6) await t.shot(`wrench-${name}-${i}`);
+      }
+      const span = (k) => [Math.min(...at.map((p) => p[k])), Math.max(...at.map((p) => p[k]))].map(Math.round);
+      const [xs, ys] = [span(0), span(1)];
+      t.ok(`gear: ${name}に 1 周回すと、猫も軸のまわりをひと回りする`, xs[0] < -30 && xs[1] > 30 && ys[0] < 0 && ys[1] > 50, JSON.stringify({ xs, ys }));
+      t.ok(`gear: ${name}に回しても、カーソルを追わず軸のそばにいる`, at.every((p) => Math.hypot(...p) < 100) && (await kind()) === 'drag wrench', JSON.stringify({ xs, ys }));
+    };
+    await page.waitForTimeout(1000);
+    await orbit('歯車の上で', 90);
+    await orbit('遠く離れて大きく', 420);
     // 手を止めて描画が休んでからページを動かしても、歯車について行く
     const apart = () => page.evaluate(() => document.querySelector('[data-gear="0"]').getScreenCTM().f - Number(document.querySelector('[data-cat]').style.getPropertyValue('--y')));
     const was = await apart();
@@ -2354,6 +2434,7 @@ for (const [name, size] of Object.entries(sizes)) {
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
 jobs.push(['pc1440-cat', { ...sizes.pc1440, webgl: false }, catPc]);
 jobs.push(['pc1440-catDrag', { ...sizes.pc1440, webgl: false }, catDrag]);
+jobs.push(['pc1440-catScroll', { ...sizes.pc1440, webgl: false }, catScroll]);
 jobs.push(['sp390-cat', { ...sizes.sp390, webgl: false }, catTouch]);
 jobs.push(['calm1440-cat', { ...sizes.pc1440, webgl: false, calm: true }, catCalm]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);

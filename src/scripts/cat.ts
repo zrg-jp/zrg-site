@@ -1,10 +1,12 @@
 // 寝床の猫の操作と音。動きの計算は src/lib/cat.ts、体つきは src/lib/cat-rig.ts、絵は cat-draw.ts。
 import {
+  UNIT,
   WAKE_TIME,
   advance,
   asleep,
   bedtime,
   canFollow,
+  drift,
   goingHome,
   gripOf,
   hasMoved,
@@ -23,7 +25,7 @@ import {
   type Point,
   type Scene,
 } from '../lib/cat.ts';
-import { UNIT, createRig, move, twitch, type Cue } from '../lib/cat-rig.ts';
+import { createRig, move, twitch, type Cue } from '../lib/cat-rig.ts';
 import { FRAME, drawCat, type Coat } from './cat-draw.ts';
 import { cssVar, isCalm, isFine, need, recall, store } from './env.ts';
 import { watchOverlap } from './shy.ts';
@@ -148,12 +150,27 @@ export function setupCat() {
 
   let idle = 0;
   let scrolled = 0;
+  let top = scrollY;
   addEventListener(
     'scroll',
     () => {
+      const by = scrollY - top;
+      top = scrollY;
+      const quiet = performance.now() - scrolled > 1000;
       scrolled = performance.now();
       // つかんだまま手を止めていても、部品が動けばついて行く
-      if (held) start();
+      if (held) return start();
+      // 外で起きている猫は、紙と一緒に流されてから、カーソルのそばへ戻る
+      const was = cat;
+      cat = drift(cat, by, scene());
+      if (cat !== was) return start();
+      // 流されない猫は、動き始めに一度だけ耳を振る。読み進める邪魔をしないよう、待機中と同じく、少ないコマ数で描く
+      const here = cat.mode === 'sleep' || cat.mode === 'nap' || (cat.mode === 'sit' && cat.inBed);
+      if (!by || !quiet || !here || isCalm() || (covering && cat.inBed)) return;
+      twitch(rig, Math.random() < 0.5 ? 1 : -1);
+      if (needsFrame(cat, scene())) return;
+      clearTimeout(idle);
+      idle = window.setTimeout(fidget, 0, 66);
     },
     { passive: true },
   );
