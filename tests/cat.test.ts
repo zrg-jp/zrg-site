@@ -33,6 +33,7 @@ import {
   isDrag,
   keep,
   keepIn,
+  lifted,
   moved,
   needsFrame,
   poke,
@@ -840,6 +841,38 @@ test('指では流されず、画面の中にとどまる。画面が縮んだ�
   assert.ok(kept.y <= 600 - 6 && kept.x === 600);
   assert.equal(keepIn(seated({ y: 880 }), { ...s, height: 600 }).y, 880, '寝床の猫は動かさない');
   assert.equal(keepIn(asleep(bed), { ...s, height: 300 }).y, bed.y);
+});
+
+test('スマホのアドレスバーが伸び縮みして寝床が動いても、中の猫は寝床の足もとに合い、外の猫は画面の中へ戻る', () => {
+  const s = finger();
+  // 縮む（アドレスバーが出る）、伸びる（消える）。どちらも、描画を待たず 1 回の同期で足もとに合う
+  for (const dy of [-110, 0, 70, -300]) {
+    const to = { x: bed.x, y: bed.y + dy };
+    const sleeping = advance(asleep(bed), { ...s, bed: to }, 0);
+    assert.deepEqual([sleeping.x, sleeping.y], [to.x, to.y], `寝ている猫 ${dy}`);
+    const sitting = advance(seated(), { ...s, bed: to }, 0);
+    assert.deepEqual([sitting.x, sitting.y], [to.x, to.y], `寝床で座る猫 ${dy}`);
+  }
+  // 跳んで出る途中は、寝床に縛られない
+  const hopping = last(run(seated(), scene({ pointer: { x: 900, y: 300 } }), HOP_TIME * 0.6));
+  assert.equal(hopping.mode, 'hop');
+  const moved3 = advance(hopping, { ...s, bed: { x: bed.x, y: bed.y - 100 } }, 0);
+  assert.deepEqual([moved3.x, moved3.y], [hopping.x, hopping.y]);
+  // 画面の下端にいた外の猫は、画面が低くなっても、見える範囲の中に残る
+  for (const height of [844, 700, 640]) {
+    const kept = keepIn(awake({ x: 200, y: 840 }), { ...s, height });
+    assert.ok(kept.y <= height - 6 && kept.y >= SIZE.h, `${height}: ${kept.y}`);
+  }
+});
+
+test('指（touch）の pointermove は buttons が 0 でも、離したとは見なさない。マウスだけが、離したことを buttons で知る', () => {
+  assert.equal(lifted('touch', 0), false);
+  assert.equal(lifted('touch', 1), false);
+  assert.equal(lifted('pen', 0), false);
+  assert.equal(lifted('mouse', 0), true);
+  assert.equal(lifted('mouse', 2), true);
+  assert.equal(lifted('mouse', 1), false);
+  assert.equal(lifted('mouse', 3), false);
 });
 
 for (const drag of ['pull', 'wrench', 'watch', 'peek'] as const) {

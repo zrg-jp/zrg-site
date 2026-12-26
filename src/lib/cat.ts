@@ -296,6 +296,12 @@ export const GRIPS: readonly Grip[] = [
 export const gripOf = (within: (parts: string, grabbed: boolean) => boolean): Grip =>
   GRIPS.find(({ parts, grabbed }) => within(parts, grabbed === true)) ?? { parts: '', drag: 'carry' };
 
+/**
+ * 押していたポインターが、離されたのを知らされないまま動いた、と言えるか。マウスだけを見る。
+ * 指（touch）やペンの pointermove は、触れている間も buttons が 0 の端末があり、そこから離したとは言えない
+ */
+export const lifted = (pointerType: string, buttons: number) => pointerType === 'mouse' && !(buttons & 1);
+
 export const hasMoved = (from: Point | null, to: Point) => !from || Math.hypot(to.x - from.x, to.y - from.y) >= JITTER;
 
 /** カーソルが動いた。止まっている時間を数え直し、昼寝していれば起こす */

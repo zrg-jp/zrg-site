@@ -2526,6 +2526,84 @@ async function catViewport(t) {
   t.ok('記事の本文を読み進めても、寝床と猫は、本文に重なっただけでは隠れない', steps >= 4 && hidden === 0, `${hidden}/${steps}`);
 }
 
+/**
+ * iOS Safari 相当。スクロール中にアドレスバーが伸び縮みして寝床が動いても、resize が来ないので scroll だけで追従する。
+ * 指の pointermove は buttons が 0 になるので、そこでも歯車のドラッグに付き合う
+ */
+async function catIos(t) {
+  const { page } = t;
+  await page.addInitScript(() => {
+    localStorage.setItem('zrg:cat', 'awake');
+    // 指（touch）の pointermove では、触れている間も buttons が 0
+    const buttons = Object.getOwnPropertyDescriptor(MouseEvent.prototype, 'buttons');
+    Object.defineProperty(MouseEvent.prototype, 'buttons', {
+      configurable: true,
+      get() {
+        return this.pointerType === 'touch' && this.type !== 'pointerdown' ? 0 : buttons.get.call(this);
+      },
+    });
+  });
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  await page.waitForTimeout(600);
+  const gap = async () => {
+    const bed = await page.locator('[data-cat-bed]').evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const [dx = 0, dy = 0] = getComputedStyle(e).translate.split(/\s+/).map((v) => parseFloat(v) || 0);
+      return { x: r.left - dx + r.width / 2, y: r.top - dy + r.height / 2 };
+    });
+    const f = await page.locator('[data-cat]').evaluate((e) => ({ x: Number(e.style.getPropertyValue('--x')), y: Number(e.style.getPropertyValue('--y')) }));
+    return { dx: f.x - bed.x, dy: f.y - bed.y, bed };
+  };
+
+  // 1. アドレスバーの伸び縮み（resize なしで、寝床の下端だけが動く）。scroll だけで、猫は寝床に追従する
+  const before = await gap();
+  t.ok('はじめは、猫は寝床の足もとにいる', Math.abs(before.dx) < 1 && Math.abs(before.dy) < 1, JSON.stringify(before));
+  for (const lift of [96, 0, 56, 140, 0]) {
+    await page.evaluate((lift) => {
+      for (const e of document.querySelectorAll('[data-cat-bed], [data-cat-lip]')) e.style.bottom = lift ? `${lift}px` : '';
+      scrollBy({ top: 3, behavior: 'instant' });
+    }, lift);
+    await page.waitForTimeout(250);
+    const g = await gap();
+    t.ok(`寝床の下端が ${lift}px の時、スクロールだけで、猫は寝床からずれない（ズレ 0px）`, Math.abs(g.dx) < 1 && Math.abs(g.dy) < 1, JSON.stringify(g));
+  }
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+
+  // 2. 指で歯車をなぞる。buttons が 0 でも、ワープして付き合い、軸のまわりを回る
+  await t.show('[data-gears]', 60);
+  await page.waitForTimeout(600);
+  t.ok('指の pointermove では buttons が 0 になっている', await page.evaluate(() => new PointerEvent('pointermove', { pointerType: 'touch', buttons: 1 }).buttons === 0));
+  const hit = await page.locator('[data-gear="0"] .gear__hit').evaluate((e) => {
+    const m = e.getScreenCTM();
+    return { x: m.e, y: m.f, r: Number(e.getAttribute('r')) * Math.hypot(m.a, m.b) };
+  });
+  const rad = hit.r * 0.7;
+  const angle = () => page.locator('[data-gear="0"]').getAttribute('transform');
+  const turned0 = await angle();
+  const pen = await t.pen();
+  await cat.trace(page);
+  await pen.down({ x: hit.x + rad, y: hit.y });
+  const feet = [];
+  for (let i = 1; i <= 24; i++) {
+    const a = (i / 24) * Math.PI * 1.5;
+    await pen.move({ x: hit.x + Math.cos(a) * rad, y: hit.y + Math.sin(a) * rad * (i < 4 ? 0.2 : 1) });
+    await page.waitForTimeout(50);
+    if (i > 12) feet.push(await cat.feet(page));
+  }
+  await t.until(() => document.querySelector('[data-cat]').dataset.drag === 'wrench', null, 4000);
+  const axis = await page.locator('[data-gear="0"]').evaluate((e) => ({ x: e.getScreenCTM().e, y: e.getScreenCTM().f }));
+  const modes = await cat.modes(page);
+  t.ok('歯車は、buttons が 0 の指でも、レンチで付き合う', true, modes.join());
+  t.ok('遠ければ、歩かずにワープする', modes.includes('warp') && !modes.includes('walk'), modes.join());
+  t.ok('歯車が回っている', (await angle()) !== turned0);
+  t.ok('歯車を回している間、猫は軸のそばにいる', feet.length > 0 && feet.every((f) => Math.hypot(f.x - axis.x, f.y - axis.y) < 130), JSON.stringify({ axis, feet: feet.slice(0, 3) }));
+  t.ok('回している間は、ドラッグに付き合い続ける', (await page.locator('[data-cat]').getAttribute('data-drag')) === 'wrench');
+  await t.shot('ios-gear');
+  await pen.up();
+  await t.until(() => !('drag' in document.querySelector('[data-cat]').dataset), null, 4000);
+}
+
 /** 遠くの部品をつかむと、カーソルの端末でもワープする。近ければ歩く */
 async function catWarp(t) {
   const { page } = t;
@@ -2648,6 +2726,7 @@ jobs.push(['pc1440-catScroll', { ...sizes.pc1440, webgl: false }, catScroll]);
 jobs.push(['sp390-cat', { ...sizes.sp390, webgl: false }, catTouch]);
 jobs.push(['sp390-catRoam', { ...sizes.sp390, webgl: false }, catRoam]);
 jobs.push(['sp390-catViewport', { ...sizes.sp390, webgl: false }, catViewport]);
+jobs.push(['sp390-catIos', { ...sizes.sp390, webgl: false }, catIos]);
 jobs.push(['pc1440-catWarp', { ...sizes.pc1440, webgl: false }, catWarp]);
 jobs.push(['calm1440-cat', { ...sizes.pc1440, webgl: false, calm: true }, catCalm]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);

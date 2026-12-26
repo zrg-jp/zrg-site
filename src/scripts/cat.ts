@@ -16,6 +16,7 @@ import {
   isDrag,
   keep,
   keepIn,
+  lifted,
   moved,
   needsFrame,
   partner,
@@ -50,8 +51,11 @@ export function setupCat() {
   /** 寝床の、いまの画面での位置。引っ込んでいる間の translate は、寝床の居場所ではないので除く */
   const bedPoint = (): Point => {
     const r = bedButton.getBoundingClientRect();
-    const [dx, dy] = getComputedStyle(bedButton).translate.split(' ').map((v) => parseFloat(v) || 0);
-    return { x: r.left - (dx || 0) + r.width * SEAT.x, y: r.top - (dy || 0) + r.height * SEAT.y };
+    // translate は 'none'、'0px'（1 値）、'0px 130px'（2 値）のどれでも返る。読めない値は 0 として、四角そのものを正とする
+    const [dx = 0, dy = 0] = getComputedStyle(bedButton)
+      .translate.split(/\s+/)
+      .map((v) => (/^-?[\d.]+px$/.test(v) ? parseFloat(v) : 0));
+    return { x: r.left - dx + r.width * SEAT.x, y: r.top - dy + r.height * SEAT.y };
   };
   /** 画面の、猫が立てる範囲の右端と下端。スマホのアドレスバーが伸び縮みしても、見えている範囲に合わせる */
   const viewW = () => Math.min(document.documentElement.clientWidth, visualViewport ? visualViewport.offsetLeft + visualViewport.width : Infinity);
@@ -132,11 +136,15 @@ export function setupCat() {
   };
   new MutationObserver(() => raise(true)).observe(shutter, { attributeFilter: ['open'] });
 
+  let sized = '';
   const fit = () => {
     unit = UNIT * (small.matches ? 0.7 : 1);
     const w = FRAME.side * 2 * unit;
     const h = (FRAME.up + FRAME.down) * unit;
     const k = Math.min(Math.max(devicePixelRatio, 1), 3);
+    // 大きさが同じなら触らない。canvas の幅を書き直すと、中の絵が消える
+    if (sized === `${w} ${h} ${k}`) return;
+    sized = `${w} ${h} ${k}`;
     canvas.width = Math.round(w * k);
     canvas.height = Math.round(h * k);
     canvas.style.cssText = `width:${w}px;height:${h}px;left:calc(50% - ${w / 2}px);bottom:${-FRAME.down * unit}px`;
@@ -144,11 +152,13 @@ export function setupCat() {
 
   const paint = () => {
     // 変わった時だけ書く。寝ている間に描いても、スタイルを計算し直させない
-    const at = `${cat.x.toFixed(1)} ${cat.y.toFixed(1)}`;
+    // 寝床にいる間は、いつ描いても寝床の足もとに合わせる（寝床が先に動いても、猫だけが取り残されない）
+    const seat = cat.inBed && cat.mode !== 'hop' ? bed : cat;
+    const at = `${seat.x.toFixed(1)} ${seat.y.toFixed(1)}`;
     if (placed !== at) {
       placed = at;
-      el.style.setProperty('--x', cat.x.toFixed(1));
-      el.style.setProperty('--y', cat.y.toFixed(1));
+      el.style.setProperty('--x', seat.x.toFixed(1));
+      el.style.setProperty('--y', seat.y.toFixed(1));
     }
     if (el.dataset.mode !== cat.mode) el.dataset.mode = cat.mode;
     if ((el.dataset.drag ?? null) !== cat.drag) {
@@ -177,7 +187,6 @@ export function setupCat() {
     if (shown !== label) {
       shown = label;
       bedButton.setAttribute('aria-label', label);
-      bedButton.dataset.tip = awake ? '寝かせる' : '起こす';
     }
   };
 
@@ -295,6 +304,8 @@ export function setupCat() {
     letGo();
     start();
   };
+  // 部品が先に止めても届くよう capture で聞く。見るだけで、元の操作は何も止めない
+  const quiet = { capture: true, passive: true };
   // カーソル。指（touch）は追わず、部品をつかんだ間だけ、その動きに付き合う
   addEventListener(
     'pointermove',
@@ -303,7 +314,8 @@ export function setupCat() {
       const at = { x: e.clientX, y: e.clientY };
       if (press?.id === e.pointerId) {
         // ボタンを離したことを知らされないまま、戻ってきた
-        if (!(e.buttons & 1)) letGo();
+        // 離したことを知らされない、はマウスだけ。指（touch）の pointermove は、触れている間も buttons が 0 の端末がある
+        if (lifted(e.pointerType, e.buttons)) letGo();
         else if (!drag && isAwake(cat) && (follow() || roam()) && isDrag(press.at, at)) {
           const { target } = press;
           const grip = gripOf((parts, grabbed) => {
@@ -332,7 +344,7 @@ export function setupCat() {
       cat = moved(cat);
       start();
     },
-    { passive: true },
+    quiet,
   );
   // 画面の外へ出たら、止まったものとして昼寝を待つ
   document.documentElement.addEventListener('pointerleave', () => {
@@ -340,10 +352,8 @@ export function setupCat() {
     if (isAwake(cat)) start();
   });
 
-  // 近くをクリックすると猫パンチ、押したまま動かすとドラッグに付き合う。寝床のボタンは除く。
-  // 部品が先に止めても届くよう capture で聞く。見るだけで、元の操作は何も止めない
+  // 近くをクリックすると猫パンチ、押したまま動かすとドラッグに付き合う。寝床のボタンは除く
   let forget = 0;
-  const quiet = { capture: true, passive: true };
   const letGo = () => {
     press = null;
     if (!drag) return;
@@ -412,12 +422,20 @@ export function setupCat() {
     react();
   });
 
-  // 寝床は画面に固定なので、画面の大きさが変われば足もとも変わる。スマホのアドレスバーの伸び縮みや拡大は、visualViewport が知らせる
+  // 寝床は画面に固定なので、画面の大きさが変われば足もとも変わる。スマホのアドレスバーの伸び縮みや拡大は、visualViewport が知らせる。
+  // ただし iOS Safari は、アドレスバーの伸び縮みを scroll の最中に起こし、resize を遅らせたり落としたりする。スクロールでも毎回確かめる
   let relaying = 0;
+  let layout = '';
   const relay = () => {
     relaying = 0;
     bed = bedPoint();
+    const [w, h] = [viewW(), viewH()];
+    // 寝床も画面の大きさも変わっていなければ、描き直さない（スクロールのたびに Canvas を作り直さない）
+    const sig = `${bed.x.toFixed(1)} ${bed.y.toFixed(1)} ${w} ${h} ${devicePixelRatio} ${small.matches}`;
+    if (sig === layout) return;
+    layout = sig;
     const now = scene();
+    // 中にいる猫は寝床の足もとへ、外にいる猫は今の画面の中へ
     cat = keepIn(advance(cat, now, 0), now);
     fit();
     paint();
@@ -425,6 +443,7 @@ export function setupCat() {
   };
   const relayLater = () => (relaying ||= requestAnimationFrame(relay));
   addEventListener('resize', relayLater);
+  addEventListener('scroll', relayLater, { passive: true });
   visualViewport?.addEventListener('resize', relayLater);
   visualViewport?.addEventListener('scroll', relayLater);
   // 昼夜と、レールの形で、毛の色と首輪の色が変わる

@@ -145,45 +145,14 @@
   stroke: rgb(255 255 255 / 0.4);
   stroke-width: 2.4;
 }
-@media (hover: hover) {
-  .cat-bed:hover::after {
-    opacity: 1;
-    translate: 0 0;
-  }
-}
 .cat-bed:active,
 .cat-bed:active ~ .cat-lip {
   scale: 1.04 0.95;
-}
-/* 名札は寝床の右に出し、猫に重ねない */
-.cat-bed::after {
-  content: attr(data-tip);
-  position: absolute;
-  left: calc(100% + 6px);
-  bottom: 14px;
-  padding: 2px 10px;
-  border-radius: var(--radius);
-  background: #16181b;
-  color: #fff;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  line-height: 22px;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  translate: -8px 0;
-  transition:
-    opacity 0.15s,
-    translate 0.25s var(--bounce);
 }
 .cat-bed:focus-visible {
   outline: 3px solid var(--link);
   outline-offset: 3px;
   border-radius: var(--radius);
-}
-.cat-bed:focus-visible::after {
-  opacity: 1;
-  translate: 0 0;
 }
 :root[data-light='night'] .cat-bed:focus-visible {
   outline-color: #fff;
@@ -295,9 +264,6 @@ html:not(.js) .cat {
   .cat-lip {
     left: 6px;
     bottom: max(6px, env(safe-area-inset-bottom));
-  }
-  .cat-bed::after {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
