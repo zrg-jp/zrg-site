@@ -129,10 +129,15 @@ export function setupCat() {
   const raise = (again = false) => {
     const out = isAwake(cat) && !goingHome(cat) && (!cat.inBed || cat.mode === 'hop');
     const want = shutter.open && out;
-    if (want === raised && !again) return;
-    if (raised) el.hidePopover();
-    if (want) el.showPopover();
-    raised = want;
+    if (typeof el.showPopover !== 'function' || (want === raised && !again)) return;
+    try {
+      if (raised) el.hidePopover();
+      if (want) el.showPopover();
+      raised = want;
+    } catch {
+      // 非表示の間などで拒まれても、動きは止めない。次の機会にやり直す
+      raised = false;
+    }
   };
   new MutationObserver(() => raise(true)).observe(shutter, { attributeFilter: ['open'] });
 
@@ -367,8 +372,8 @@ export function setupCat() {
     'pointerdown',
     (e) => {
       sense(e);
-      const target = e.target as Element;
-      if (!isAwake(cat) || !e.isPrimary || e.button !== 0 || target.closest('[data-cat-bed]')) return;
+      const target = e.target;
+      if (!(target instanceof Element) || !isAwake(cat) || !e.isPrimary || e.button !== 0 || target.closest('[data-cat-bed]')) return;
       const at = { x: e.clientX, y: e.clientY };
       press = { id: e.pointerId, at, target };
       if (fine) return;
@@ -413,7 +418,7 @@ export function setupCat() {
   // Escape で寝床へ戻す。入力欄やダイアログの Escape は、そちらを優先する
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.defaultPrevented || !isAwake(cat) || goingHome(cat)) return;
-    if ((e.target as Element).closest('input, textarea, dialog') || document.querySelector('dialog[open]')) return;
+    if ((e.target instanceof Element && e.target.closest('input, textarea, dialog')) || document.querySelector('dialog[open]')) return;
     cat = bedtime(cat, bed);
     skip();
     store('cat', keep(cat));
@@ -443,7 +448,8 @@ export function setupCat() {
   };
   const relayLater = () => (relaying ||= requestAnimationFrame(relay));
   addEventListener('resize', relayLater);
-  addEventListener('scroll', relayLater, { passive: true });
+  // カーソルの端末では、寝床は画面の下に固定のままなので、スクロールでは確かめない（毎コマの寸法の読み取りになる）
+  addEventListener('scroll', () => !fine && relayLater(), { passive: true });
   visualViewport?.addEventListener('resize', relayLater);
   visualViewport?.addEventListener('scroll', relayLater);
   // 昼夜と、レールの形で、毛の色と首輪の色が変わる
@@ -456,6 +462,7 @@ export function setupCat() {
   fit();
   watchOverlap(
     () => {
+      if (!bedButton.offsetWidth) return null;
       const at = bedPoint();
       const [w, h] = [bedButton.offsetWidth, bedButton.offsetHeight];
       return { left: at.x - w * SEAT.x, top: at.y - h * SEAT.y, width: w, height: h };

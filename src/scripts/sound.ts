@@ -194,12 +194,12 @@ function glide(line: Line, k: number): Float32Array<ArrayBuffer> {
   });
 }
 let lastMew = -10;
-/** 今鳴いている声の出口。音を切った時に、途中で止める */
-let throatOut: GainNode | null = null;
+/** 今鳴いている声の出口。続けて鳴いた時、前ののどの音が残らないよう、すべて持っておく。音を切った時に、途中で止める */
+const throats = new Set<GainNode>();
 function hush() {
-  if (!throatOut || !ctx) return;
-  throatOut.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
-  throatOut = null;
+  if (!ctx) return;
+  for (const out of throats) out.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
+  throats.clear();
 }
 
 /** 続けて押されてもうるさくないよう、猫パンチの声は 3 秒に 1 回まで */
@@ -220,7 +220,7 @@ export function mew(kind: Mew) {
 
   const exit = c.createGain();
   send(exit, 0.25);
-  throatOut = exit;
+  throats.add(exit);
   const throat = c.createOscillator();
   throat.type = 'sawtooth';
   draw(throat.frequency, m.pitch, high);
@@ -262,6 +262,8 @@ export function mew(kind: Mew) {
     node.stop(end);
   }
   if (kind === 'sleep') purr(c, end + 0.05, exit);
+  // 鳴き終わったら手放す（のどを鳴らす間は、音を切れるよう残す）
+  setTimeout(() => throats.delete(exit), (end - now + (kind === 'sleep' ? 5 : 0.5)) * 1000);
 }
 
 /** のどを鳴らす。低い雑音を 1 秒に 25 回ほど震わせ、吸う・吐くで 2 回ふくらませる */
