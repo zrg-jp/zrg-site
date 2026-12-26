@@ -13,21 +13,22 @@ import {
   jab,
   mouthOf,
   move,
-  paddle,
   place,
   project,
   punch,
   reach,
+  shoulderOf,
   twitch,
   type Cue,
   type Rig,
 } from '../src/lib/cat-rig.ts';
+import { WRENCH, handOf } from '../src/lib/cat-wrench.ts';
 import { BALL, KNOTS, KNOT_GAP } from '../src/lib/cat-yarn.ts';
-import { SWAT_TIME, advance, asleep, bedtime, moved, poke, wake, type Cat, type Drag, type Point, type Scene } from '../src/lib/cat.ts';
+import { SWAT_TIME, advance, asleep, bedtime, moved, partner, poke, wake, type Cat, type Drag, type Part, type Point, type Scene } from '../src/lib/cat.ts';
 
 const bed: Point = { x: 70, y: 780 };
-const scene = (pointer: Point | null): Scene => ({ bed, pointer, follow: true, drag: null, width: 1440, height: 900 });
-const cue = (over: Partial<Cue> = {}): Cue => ({ pointer: null, peek: false, follow: true, calm: false, unit: UNIT, noisy: false, random: () => 0.5, ...over });
+const scene = (pointer: Point | null): Scene => ({ bed, pointer, follow: true, drag: null, part: null, scale: 1, width: 1440, height: 900 });
+const cue = (over: Partial<Cue> = {}): Cue => ({ pointer: null, partner: over.pointer ?? null, part: null, peek: false, follow: true, calm: false, unit: UNIT, noisy: false, random: () => 0.5, ...over });
 const DT = 1 / 60;
 
 /** 猫と体をいっしょに進める */
@@ -186,26 +187,38 @@ test('猫パンチの腕は、相手がどこにいても、脚の長さほど�
   }
 });
 
+const DRAGS: Drag[] = ['carry', 'push', 'wrench', 'watch', 'peek'];
+/** つかんだ部品。歯車と天体模型はその場にあり、歯車はカーソルにつれて回る */
+const partFor = (drag: Drag, at: Point): Part | null => {
+  if (drag === 'watch') return { x: 600, y: 320, w: 700, h: 400, turn: 0 };
+  if (drag !== 'wrench') return null;
+  return { x: 600, y: 400, w: 300, h: 300, turn: Math.atan2(at.y - 400, at.x - 600) };
+};
+
 /** 相手を動かしながら、ドラッグに付き合わせる。離したあとも release 秒進める */
-function dragging(drag: Drag, path: (t: number) => Point, seconds: number, release: number, each: (cat: Cat, rig: Rig) => void) {
+function dragging(drag: Drag, path: (t: number) => Point, seconds: number, release: number, each: (cat: Cat, rig: Rig, part: Part | null) => void) {
   const from = path(0);
   let cat: Cat = { ...asleep(bed), mode: 'sit', inBed: false, x: from.x - 44, y: from.y + 46 };
   const rig = createRig(cat);
   for (let t = 0; t < seconds + release; t += DT) {
     const pointer = path(Math.min(t, seconds));
+    const part = t < seconds ? partFor(drag, pointer) : null;
+    const s: Scene = { ...scene(pointer), drag: t < seconds ? drag : null, part };
     if (t < seconds) cat = moved(cat);
-    cat = advance(cat, { ...scene(pointer), drag: t < seconds ? drag : null }, DT);
-    move(rig, cat, cue({ pointer }), DT);
-    each(cat, rig);
+    cat = advance(cat, s, DT);
+    move(rig, cat, cue({ pointer, partner: partner(cat, s), part }), DT);
+    each(cat, rig, part);
   }
   return { cat, rig };
 }
+/** 歯車の軸のまわりを、1 秒に turns 回まわるカーソル */
+const around = (turns: number) => (t: number) => ({ x: 600 + Math.cos(t * turns * Math.PI * 2) * 110, y: 400 + Math.sin(t * turns * Math.PI * 2) * 110 });
 
-test('4 種のドラッグとも、始めから座るまで、どのコマでも姿勢が飛ばない', () => {
-  for (const drag of ['carry', 'tug', 'spin', 'peek'] as const) {
+test('5 種のドラッグとも、始めから座るまで、どのコマでも姿勢が飛ばない', () => {
+  for (const drag of DRAGS) {
     let before: Rig['pose'] | null = null;
     let yaw = 0;
-    const { cat } = dragging(drag, (t) => ({ x: 600 + Math.sin(t * 2) * 260, y: 300 + t * 40 }), 3, 1.2, (c, r) => {
+    const { cat, rig } = dragging(drag, (t) => ({ x: 600 + Math.sin(t * 2) * 260, y: 300 + t * 40 }), 3, 1.2, (c, r) => {
       for (const key of ['headU', 'headF', 'chestU', 'rumpU', 'haunch'] as const) {
         assert.ok(!before || Math.abs(r.pose[key] - before[key]) < 7, `${drag} ${c.mode} ${key}`);
       }
@@ -214,6 +227,55 @@ test('4 種のドラッグとも、始めから座るまで、どのコマでも
       yaw = r.yaw;
     });
     assert.ok(cat.mode === 'sit' || cat.mode === 'walk', `${drag}: ${cat.mode}`);
+    assert.equal(rig.wrench, null, `${drag}: レンチはしまう`);
+  }
+});
+
+test('歯車では、レンチの口が軸に掛かったまま、歯車と同じだけ回る。腕は伸びすぎない', () => {
+  for (const turns of [0.4, -0.7]) {
+    let last: { turn: number; gear: number } | null = null;
+    let total = 0;
+    let far = 0;
+    const heads: number[] = [];
+    dragging('wrench', around(turns), 4, 0, (cat, r, part) => {
+      const w = r.wrench;
+      if (!w || w.fix < 1) return void (last = null);
+      const axle = { x: (part!.x - cat.x) / UNIT, y: (part!.y - cat.y) / UNIT };
+      assert.ok(Math.hypot(w.x - axle.x, w.y - axle.y) < 0.01, '軸から離れない');
+      if (last) {
+        const d = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+        const gone = d(w.turn, last.turn);
+        assert.ok(Math.abs(gone - d(part!.turn, last.gear)) < 1e-6, '歯車と同じだけ回る');
+        total += gone;
+      }
+      last = { turn: w.turn, gear: part!.turn };
+      heads.push(r.pose.headF);
+      const from = project(shoulderOf(r));
+      const hand = handOf(w, 0);
+      far = Math.max(far, Math.hypot(hand.x - from.x, hand.y - from.y));
+    });
+    assert.ok(Math.abs(total) > Math.PI * 4 * Math.abs(turns), `${total.toFixed(1)} ラジアン回した`);
+    assert.equal(Math.sign(total), Math.sign(turns));
+    assert.ok(far < 27, `いちばん伸びた腕 ${far.toFixed(1)}`);
+    assert.ok(Math.max(...heads) - Math.min(...heads) > 6, '体も一緒に揺れる');
+  }
+});
+
+test('押す時は、レンチの口がつまみの縁に当たり続け、離すとしまう', () => {
+  for (const v of [60, 250, 450]) {
+    let held = 0;
+    let off = 0;
+    const path = (t: number) => ({ x: 600, y: 450 + Math.sin((t * v) / 90) * 90 });
+    const { rig } = dragging('push', path, 3, 0.4, (cat, r) => {
+      if (cat.mode !== 'drag' || cat.t < 0.6) return;
+      const p = r.seen!;
+      const w = r.wrench!;
+      assert.equal(w.size, 1);
+      off = Math.max(off, Math.abs(Math.hypot(w.x - (p.x - cat.x) / UNIT, w.y - (p.y - cat.y) / UNIT) - WRENCH.rim));
+      held++;
+    });
+    assert.ok(held > 120 && off < 0.01, `${v}px/秒: 離れた幅 ${off.toFixed(2)}`);
+    assert.equal(rig.wrench, null);
   }
 });
 
@@ -249,25 +311,53 @@ test('経過時間が 0 のコマ（描画を再開した直後）があって�
   for (const k of [rig.yarn!, ...rig.yarn!.thread]) assert.ok([k.x, k.y, k.vx, k.vy].every(Number.isFinite), JSON.stringify(k));
 });
 
-test('毛糸玉を出すのは carry だけ。綱は tug、前足のちょいちょいは spin、お尻ふりは peek だけ', () => {
-  for (const drag of ['carry', 'tug', 'spin', 'peek'] as const) {
-    const seen = { yarn: 0, rope: 0, paws: new Set<boolean>(), wiggle: 0, wide: 0, low: 99 };
-    dragging(drag, (t) => ({ x: 600 + Math.sin(t * 5) * 6, y: 300 + Math.cos(t * 5) * 6 }), 2.5, 0, (_, r) => {
+test('毛糸玉は carry、レンチは push と wrench、お尻ふりは peek だけ。どれも前足で連続して打たない', () => {
+  for (const drag of DRAGS) {
+    const seen = { yarn: 0, wrench: 0, wiggle: 0, low: 99, mouth: 0 };
+    dragging(drag, (t) => ({ x: 600 + Math.sin(t * 5) * 6, y: 300 + Math.cos(t * 5) * 6 }), 2.5, 0, (cat, r) => {
       if (r.yarn) seen.yarn++;
-      seen.rope = Math.max(seen.rope, r.rope);
-      const paw = paddle(r);
-      if (paw && paw.lift > 0.5) seen.paws.add(paw.right);
+      if (r.wrench) seen.wrench++;
+      assert.equal(punch(cat), null, `${drag}: 打たない`);
+      assert.equal(cat.swats, 0);
       seen.wiggle = Math.max(seen.wiggle, r.wiggle);
-      seen.wide = Math.max(seen.wide, r.pose.wide);
       seen.low = Math.min(seen.low, r.pose.headU);
+      seen.mouth = Math.max(seen.mouth, r.pose.mouth);
     });
     assert.equal(seen.yarn > 0, drag === 'carry', `${drag} 毛糸玉`);
-    assert.equal(seen.rope > 0.9, drag === 'tug', `${drag} 綱`);
-    assert.equal(seen.paws.size, drag === 'spin' ? 2 : 0, `${drag} 前足は左右交互`);
+    assert.equal(seen.wrench > 0, drag === 'push' || drag === 'wrench', `${drag} レンチ`);
     assert.equal(seen.wiggle > 0.5, drag === 'peek', `${drag} お尻`);
-    if (drag === 'spin') assert.ok(seen.wide > 0.9, '目を丸くする');
+    assert.equal(seen.mouth > 0.15, drag === 'watch', `${drag} 口元`);
     if (drag === 'peek') assert.ok(seen.low < 25, '身を低くする');
   }
+});
+
+test('天体模型を眺める間は、前足を置いて座ったまま、頭としっぽだけが動く。手が止まると目を細める', () => {
+  const looks: number[] = [];
+  const rolls: number[] = [];
+  const tails: number[] = [];
+  const { cat, rig } = dragging('watch', (t) => ({ x: 640 + Math.sin(t * 1.5) * 600, y: 300 }), 7, 0, (c, r) => {
+    if (c.t < 2.5) return;
+    for (const right of [true, false]) {
+      const paw = foot(r, false, right);
+      assert.ok(paw.u < 0.01, '前足は床に置いたまま');
+    }
+    assert.ok(r.pose.haunch > 0.95, '座っている');
+    looks.push(r.look);
+    rolls.push(r.pose.roll);
+    tails.push(r.tail[7].a);
+  });
+  const span = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+  assert.ok(span(looks) > 0.3, `目で追う幅 ${span(looks).toFixed(2)}`);
+  assert.ok(span(rolls) > 0.2, `首をかしげる幅 ${span(rolls).toFixed(2)}`);
+  assert.ok(span(tails) > 0.2, `しっぽの揺れ ${span(tails).toFixed(2)}`);
+  const part = partFor('watch', { x: 0, y: 0 });
+  const s: Scene = { ...scene({ x: 600, y: 300 }), drag: 'watch', part };
+  let still = cat;
+  for (let t = 0; t < 2.6; t += DT) {
+    still = advance(still, s, DT);
+    move(rig, still, cue({ pointer: s.pointer, partner: part, part }), DT);
+  }
+  assert.ok(rig.pose.lids < 0.55 && rig.pose.lids > 0.3, `うっとり ${rig.pose.lids.toFixed(2)}`);
 });
 
 test('スプレーの音がする間は、耳をよく動かす', () => {
@@ -287,15 +377,15 @@ test('スプレーの音がする間は、耳をよく動かす', () => {
 });
 
 test('手が止まると、ドラッグの仕草も休み、描かなくてよくなる', () => {
-  for (const drag of ['carry', 'tug', 'spin', 'peek'] as const) {
+  for (const drag of DRAGS) {
     const cat0: Cat = { ...asleep(bed), mode: 'sit', inBed: false, x: 556, y: 346 };
     const rig = createRig(cat0);
-    const s = { ...scene({ x: 600, y: 300 }), drag };
+    const s: Scene = { ...scene({ x: 600, y: 300 }), drag, part: partFor(drag, { x: 600, y: 300 }) };
     let cat = cat0;
     let busy = 0;
     for (let t = 0; t < 10; t += DT) {
       cat = advance(cat, s, DT);
-      if (move(rig, cat, cue({ pointer: s.pointer }), DT) && t > 7) busy++;
+      if (move(rig, cat, cue({ pointer: s.pointer, partner: partner(cat, s), part: s.part }), DT) && t > 7) busy++;
     }
     assert.ok(busy < 90, `${drag}: 7 秒より後に描く必要があったコマ ${busy} / 180`);
   }

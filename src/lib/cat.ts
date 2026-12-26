@@ -16,8 +16,22 @@ export interface Point {
 
 export type Mode = 'sleep' | 'wake' | 'sit' | 'walk' | 'swat' | 'nap' | 'home' | 'hop' | 'drag' | 'drop';
 
-/** ドラッグ中の付き合い方。毛糸玉を運ぶ、綱引き、くるくる回す、のぞき込む */
-export type Drag = 'carry' | 'tug' | 'spin' | 'peek';
+/** ドラッグ中の付き合い方。毛糸玉を運ぶ、レンチで押す、軸にレンチを掛けて回す、眺める、のぞき込む */
+export type Drag = 'carry' | 'push' | 'wrench' | 'watch' | 'peek';
+
+/** つかんでいる部品の、画面での中心と大きさ（px）、回っている角度（ラジアン） */
+export interface Part extends Point {
+  w: number;
+  h: number;
+  turn: number;
+}
+
+/** レンチで押している所の、直前の位置と速さ。lean は押す向きで、-1 が上へ、1 が下へ */
+interface Shove extends Point {
+  vx: number;
+  vy: number;
+  lean: number;
+}
 
 interface Hop {
   from: Point;
@@ -49,6 +63,7 @@ export interface Cat {
   hop: Hop | null;
   /** ドラッグに付き合っている間の種類。置き終わるまで残る */
   drag: Drag | null;
+  shove: Shove | null;
 }
 
 export interface Scene {
@@ -60,6 +75,10 @@ export interface Scene {
   follow: boolean;
   /** ページの上で続いているドラッグ */
   drag: Drag | null;
+  /** カーソルではなく、つかんだ部品そのものに付き合う時の、その部品 */
+  part: Part | null;
+  /** 猫の大きさの倍率。狭い画面では小さい */
+  scale: number;
   width: number;
   height: number;
 }
@@ -89,8 +108,14 @@ const REST = 0.25;
 export const JITTER = 3;
 /** カーソルから見た猫の足もと。少し後ろの斜め下 */
 export const OFFSET: Point = { x: 44, y: 46 };
-/** ドラッグ中の立ち位置。つかんでいる所を隠さず、綱引きは綱の長さだけ離れる */
-const STAND_AT: Record<Drag, Point> = { carry: OFFSET, tug: { x: 66, y: 42 }, spin: { x: 54, y: 48 }, peek: { x: 58, y: 58 } };
+/** のぞき込む時の立ち位置。つかんでいる所を隠さない */
+const PEEK_AT: Point = { x: 58, y: 58 };
+/** レンチで押す時の立ち位置。レンチの長さだけ離れ、上へ押す時は下に、下へ押す時は上に寄る */
+const PUSH_AT = { x: 64, y: 33, lean: 18 };
+/** 歯車を回す時の、軸から見た足もと。前足がレンチに届く近さ */
+const WRENCH_AT: Point = { x: 24, y: 28 };
+/** 天体模型を眺める時、絵の横の縁から外へ出る幅。絵の下の角の脇に座る */
+const SEAT_OUT = 20;
 /** 猫パンチが届くとみなす、足もとからの距離（px） */
 export const PUNCH_RANGE = 90;
 /** 押したまま、これだけ動いたらドラッグとみなす（px） */
@@ -101,9 +126,11 @@ export const DROP_TIME = 0.5;
 const CARRY_SPEED = 430;
 /** ドラッグ中に立ち止まった猫が、また動き出す距離 */
 const SHUFFLE = 14;
-/** 回る物で遊ぶ間、座り込む近さと、座ったまま目で追う近さ */
-const PLAY_NEAR = 105;
-const PLAY_FAR = 165;
+/** レンチで押す間の最高速度と、押す位置から離れたとみなして走って追う距離 */
+const PUSH_SPEED = 900;
+const PUSH_FAR = 130;
+/** 押す向きが、上から下へすっかり変わるまでに動く距離 */
+const PUSH_TURN = 60;
 /** 猫の大きさ（px）。画面の端から出さないための余白 */
 export const SIZE = { w: 76, h: 72 };
 /** 寝床の横の、跳んで出入りする場所 */
@@ -124,6 +151,7 @@ export const asleep = (bed: Point): Cat => ({
   swats: 0,
   hop: null,
   drag: null,
+  shove: null,
 });
 
 export const isAwake = (cat: Cat) => cat.mode !== 'sleep';
@@ -137,7 +165,7 @@ export const canFollow = (env: { fine: boolean; calm: boolean }) => env.fine && 
 export const keep = (cat: Cat) => (cat.mode === 'sleep' || goingHome(cat) ? 'asleep' : 'awake');
 export const wasAwake = (stored: string | null) => stored === 'awake';
 
-const go = (cat: Cat, mode: Mode): Cat => ({ ...cat, mode, t: 0, rest: 0, drag: null });
+const go = (cat: Cat, mode: Mode): Cat => ({ ...cat, mode, t: 0, rest: 0, drag: null, shove: null });
 const stop = (cat: Cat): Cat => ({ ...cat, vx: 0, vy: 0 });
 
 /** 保存から戻した猫。起きていた猫は、起きる動きを省いて寝床に座っている */
@@ -184,20 +212,32 @@ export const isDrag = (from: Point, to: Point) => Math.hypot(to.x - from.x, to.y
 /**
  * つかむと、毛糸玉を運ぶ以外の付き合い方をする部品。どこにも当てはまらなければ毛糸玉。
  * grabbed は、部品がポインターを実際につかんだ（capture した）時だけ当てはまる、という印。
+ * stay は、カーソルを追わずに、部品のそばに居続ける、という印。
+ * bar は、つかんだ所の代わりに押す、横に長い棒。横はカーソルに、縦は棒に合わせる。
  */
-export const GRIPS: readonly { parts: string; drag: Drag; grabbed?: boolean }[] = [
+export interface Grip {
+  parts: string;
+  drag: Drag;
+  grabbed?: boolean;
+  stay?: boolean;
+  bar?: string;
+}
+export const GRIPS: readonly Grip[] = [
   // レールの境目は広いので、つまみをつかめた時だけ
-  { parts: '[data-edge]', drag: 'tug', grabbed: true },
-  // レースのつまみ、シャッターの取っ手と下端の棒
-  { parts: '[data-knob], [data-pull], [data-lift]', drag: 'tug' },
-  // 天体模型と歯車
-  { parts: '[data-view], [data-gear]', drag: 'spin' },
+  { parts: '[data-edge]', drag: 'push', grabbed: true },
+  // レースのつまみ。端まで動かした後は、カーソルではなく、つまみのそばに残る
+  { parts: '[data-knob]', drag: 'push', stay: true },
+  // シャッターの取っ手と下端の棒。どちらをつかんでも、棒を押して上げ下げする
+  { parts: '[data-pull], [data-lift]', drag: 'push', bar: '[data-lift]' },
+  { parts: '[data-gear]', drag: 'wrench', stay: true },
+  // 天体模型
+  { parts: '[data-view]', drag: 'watch', stay: true },
   // 折れ尺、字形の境目、シャッターの落書き
   { parts: '.ruler canvas, .glyphs__sheet, [data-shutter] canvas', drag: 'peek' },
 ];
-/** つかんだ所の、付き合い方。within は、その部品の中か（grabbed なら、つかめたか）を答える */
-export const dragOf = (within: (parts: string, grabbed: boolean) => boolean): Drag =>
-  GRIPS.find(({ parts, grabbed }) => within(parts, grabbed === true))?.drag ?? 'carry';
+/** つかんだ所に当てはまる付き合い方。within は、その部品の中か（grabbed なら、つかめたか）を答える */
+export const gripOf = (within: (parts: string, grabbed: boolean) => boolean): Grip =>
+  GRIPS.find(({ parts, grabbed }) => within(parts, grabbed === true)) ?? { parts: '', drag: 'carry' };
 
 export const hasMoved = (from: Point | null, to: Point) => !from || Math.hypot(to.x - from.x, to.y - from.y) >= JITTER;
 
@@ -209,13 +249,36 @@ export function moved(cat: Cat): Cat {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** 猫がいたい場所。カーソルの少し後ろの斜め下で、来た側にとどまる。画面の外へは出さない */
+/** ドラッグの相手。歯車と天体模型では、カーソルがどこへ行っても部品だけを見る */
+export function partner(cat: Cat, scene: Scene): Point | null {
+  if (cat.drag === 'wrench' || cat.drag === 'watch') return scene.part;
+  return (cat.drag && scene.part) || scene.pointer;
+}
+
+/** 相手から見た、猫の足もと。x は相手から離れる向き */
+function standAt(cat: Cat, scene: Scene): Point {
+  const k = scene.scale;
+  switch (cat.drag) {
+    case 'push':
+      return { x: PUSH_AT.x * k, y: (PUSH_AT.y - PUSH_AT.lean * (cat.shove?.lean ?? 0)) * k };
+    case 'wrench':
+      return { x: WRENCH_AT.x * k, y: WRENCH_AT.y * k };
+    case 'watch':
+      return { x: scene.part!.w / 2 + SEAT_OUT * k, y: scene.part!.h / 2 };
+    case 'peek':
+      return PEEK_AT;
+    default:
+      return OFFSET;
+  }
+}
+
+/** 猫がいたい場所。相手の少し後ろの斜め下で、来た側にとどまる。画面の外へは出さない */
 export function goal(cat: Cat, scene: Scene): Point | null {
-  const p = scene.pointer;
+  const p = partner(cat, scene);
   if (!p) return null;
   const side = cat.x <= p.x ? -1 : 1;
   const half = SIZE.w / 2;
-  const off = cat.drag ? STAND_AT[cat.drag] : OFFSET;
+  const off = standAt(cat, scene);
   return {
     x: clamp(p.x + side * off.x, half, Math.max(half, scene.width - half)),
     y: clamp(p.y + off.y, SIZE.h, Math.max(SIZE.h, scene.height - 6)),
@@ -269,18 +332,44 @@ function slide(cat: Cat, dt: number): Cat {
   return { ...cat, x: cat.x + cat.vx * dt, y: cat.y + cat.vy * dt, vx: cat.vx * slow, vy: cat.vy * slow };
 }
 
-/** ドラッグに付き合って動く。着いたら、小さな動きでは足を動かさず、つかんでいる所を向く */
+/** 押している所の動きを感じ取る。速さは少しならし、向きは、ある程度動いてから変える */
+function feel(cat: Cat, at: Point, dt: number): Shove {
+  const was = cat.shove ?? { ...at, vx: 0, vy: 0, lean: 0 };
+  const soft = Math.exp(-dt * 18);
+  const gain = dt > 0 ? (1 - soft) / dt : 0;
+  const speed = (v: number, moved: number) => clamp(v * soft + moved * gain, -PUSH_SPEED, PUSH_SPEED);
+  return {
+    x: at.x,
+    y: at.y,
+    vx: speed(was.vx, at.x - was.x),
+    vy: speed(was.vy, at.y - was.y),
+    lean: clamp(was.lean + ((at.y - was.y) * 2) / PUSH_TURN, -1, 1),
+  };
+}
+
+/** レンチがつまみから離れないよう、つまみと同じ速さで進みながら、押す位置へ寄せる */
+function shoveAlong(cat: Cat, to: Point, dt: number): Cat {
+  const { vx: fx, vy: fy } = cat.shove!;
+  let [wx, wy] = [fx + (to.x - cat.x) * 9, fy + (to.y - cat.y) * 9];
+  const over = Math.max(1, Math.hypot(wx, wy) / PUSH_SPEED);
+  [wx, wy] = [wx / over, wy / over];
+  const hold = 1 - Math.exp(-dt * 24);
+  const vx = cat.vx + (wx - cat.vx) * hold;
+  const vy = cat.vy + (wy - cat.vy) * hold;
+  return { ...cat, x: cat.x + vx * dt, y: cat.y + vy * dt, vx, vy };
+}
+
+/** ドラッグに付き合って動く。着いたら、小さな動きでは足を動かさず、相手の方を向く */
 function accompany(cat: Cat, scene: Scene, dt: number): Cat {
-  const next = { ...cat, still: cat.still + dt };
-  const { pointer: p } = scene;
-  const to = goal(cat, scene);
+  const p = partner(cat, scene);
+  const next: Cat = { ...cat, still: cat.still + dt, shove: cat.drag === 'push' && p ? feel(cat, p, dt) : null };
+  const to = goal(next, scene);
   if (!p || !to) return { ...slide(next, dt), rest: cat.rest + dt };
-  const playing = cat.drag === 'spin';
-  const settled = cat.rest > 0;
-  // 回る物のそばでは、くるくる回るカーソルに付き合って走らず、座って頭と前足で追う
-  const there = playing ? near(cat, p, settled ? PLAY_FAR : PLAY_NEAR) : near(cat, to, settled ? SHUFFLE : ARRIVE);
-  const face = Math.abs(p.x - cat.x) > (playing ? 30 : SHUFFLE) ? (p.x > cat.x ? 1 : -1) : cat.face;
-  if (there) return { ...slide(next, dt), face, rest: cat.rest + dt };
+  const face = Math.abs(p.x - cat.x) > SHUFFLE ? (p.x > cat.x ? 1 : -1) : cat.face;
+  if (cat.drag === 'push' && near(cat, to, PUSH_FAR)) return { ...shoveAlong(next, to, dt), face, rest: cat.rest + dt };
+  // 歯車では前足がレンチに届くよう、立つ所をきちんと合わせる
+  const slack = cat.rest > 0 && cat.drag !== 'wrench' ? SHUFFLE : ARRIVE;
+  if (near(cat, to, slack)) return { ...slide(next, dt), face, rest: cat.rest + dt };
   if (cat.drag === 'carry') return chase({ ...next, rest: 0 }, to, dt, CARRY_SPEED);
   // 運ぶ時のほかは、相手から目を離さず、後ずさりもする
   const walked = chase({ ...next, rest: 0 }, to, dt, SPEED, 7);

@@ -2079,7 +2079,7 @@ async function catShy(t) {
   t.ok('重ならなくなると、また出てくる', true);
 }
 
-/** ドラッグに付き合う 4 種。もとの操作がそのまま効くことも、いっしょに確かめる */
+/** ドラッグに付き合う 5 種。もとの操作がそのまま効くことも、いっしょに確かめる */
 async function catDrag(t) {
   const { page } = t;
   await page.addInitScript(oscProbe);
@@ -2119,6 +2119,22 @@ async function catDrag(t) {
     await t.until(() => !('drag' in document.querySelector('[data-cat]').dataset), null, 4000);
     t.ok(`${name}: 離すと、置いて座る`, ['sit', 'walk'].includes(await kind()), await kind());
   };
+  /** カーソルを画面の端から端まで振っても、部品のそばから動かない */
+  const stays = async (name, want, at, within) => {
+    const foot = () => page.locator('[data-cat]').evaluate((e) => ({ x: Number(e.style.getPropertyValue('--x')), y: Number(e.style.getPropertyValue('--y')) }));
+    await page.waitForTimeout(1200);
+    const from = await foot();
+    t.ok(`${name}: 部品のそばにいる`, Math.hypot(from.x - at.x, from.y - at.y) < within, JSON.stringify({ from, at }));
+    const { width, height } = page.viewportSize();
+    let far = 0;
+    for (const p of [[width - 20, 80], [width - 20, height - 20], [20, height - 20], [20, 80], [width / 2, height / 2]]) {
+      await page.mouse.move(p[0], p[1], { steps: 6 });
+      await page.waitForTimeout(250);
+      const now = await foot();
+      far = Math.max(far, Math.hypot(now.x - from.x, now.y - from.y));
+    }
+    t.ok(`${name}: カーソルが離れても、追いかけずに付き合い続ける`, far < 2 && (await kind()) === `drag ${want}`, `${far.toFixed(1)}px ${await kind()}`);
+  };
   const center = async (selector) => middle(await page.locator(selector).first().boundingBox());
 
   await page.mouse.move(700, 300);
@@ -2130,7 +2146,7 @@ async function catDrag(t) {
   const knob = page.locator('[data-knob]').nth(2);
   const before = await knob.getAttribute('aria-valuenow');
   const k = middle(await knob.boundingBox());
-  await drag('knob', k, { x: k.x, y: k.y + 60 }, 'tug');
+  await drag('knob', k, { x: k.x, y: k.y + 60 }, 'push');
   t.ok('knob: レールはそのまま曲がる', (await knob.getAttribute('aria-valuenow')) !== before);
 
   // 本文の文字の選択。毛糸玉をくわえ、離すとしまう
@@ -2160,9 +2176,9 @@ async function catDrag(t) {
   // 境目のつまみ
   await t.show('#work-dsh-mobile-ui .edge', 200);
   const peg = middle(await page.locator('#work-dsh-mobile-ui [data-peg]').nth(1).evaluate((e) => e.getBoundingClientRect().toJSON()));
-  // 乗せた時の見た目の印が付いていなくても、つまみをつかめていれば綱引きになる
+  // 乗せた時の見た目の印が付いていなくても、つまみをつかめていれば、レンチで押す
   const unmark = () => page.locator('#work-dsh-mobile-ui .edge').first().evaluate((e) => e.classList.remove('is-held'));
-  await drag('edge', peg, { x: peg.x, y: peg.y + 40 }, 'tug', undefined, unmark);
+  await drag('edge', peg, { x: peg.x, y: peg.y + 40 }, 'push', undefined, unmark);
   // つまみのない余白では、毛糸玉
   const gap = await page.locator('#work-dsh-mobile-ui .edge').first().boundingBox();
   await drag('edgeGap', { x: gap.x + gap.width / 2, y: gap.y + gap.height - 6 }, { x: gap.x + gap.width / 2 + 80, y: gap.y + gap.height - 6 }, 'carry');
@@ -2171,8 +2187,22 @@ async function catDrag(t) {
   const angle = () => page.locator('[data-gear="0"]').getAttribute('transform');
   const gear = await center('[data-gear="0"]');
   const turned = await angle();
-  await drag('gear', { x: gear.x + 70, y: gear.y }, { x: gear.x, y: gear.y + 70 }, 'spin');
+  await drag('gear', { x: gear.x + 70, y: gear.y }, { x: gear.x, y: gear.y + 70 }, 'wrench', async () => {
+    await stays('gear', 'wrench', gear, 60);
+    // 手を止めて描画が休んでからページを動かしても、歯車について行く
+    const apart = () => page.evaluate(() => document.querySelector('[data-gear="0"]').getScreenCTM().f - Number(document.querySelector('[data-cat]').style.getPropertyValue('--y')));
+    const was = await apart();
+    await page.waitForTimeout(4500);
+    await page.evaluate(() => scrollBy({ top: 90, behavior: 'instant' }));
+    await page.waitForTimeout(900);
+    t.ok('gear: ページを動かすと、歯車について行く', Math.abs((await apart()) - was) < 12, `${was} → ${await apart()}`);
+  });
   t.ok('gear: 歯車はそのまま回る', (await angle()) !== turned);
+
+  await t.show('[data-view]', 160);
+  const orrery = await page.locator('[data-view]').boundingBox();
+  const sky = middle(orrery);
+  await drag('view', sky, { x: sky.x + 120, y: sky.y }, 'watch', () => stays('view', 'watch', { x: orrery.x + orrery.width / 2, y: orrery.y + orrery.height }, orrery.width / 2 + 40));
 
   await t.show('.ruler canvas', 60);
   await drag('ruler', await center('.ruler canvas'), { x: 760, y: 420 }, 'peek');
@@ -2190,7 +2220,7 @@ async function catDrag(t) {
   const front = () => page.locator('[data-cat]').evaluate((e) => e.matches(':popover-open'));
   t.ok('シャッターが開いている間は、猫は最前面に出ない', !(await front()));
   const pull = await center('[data-pull]');
-  await drag('pull', pull, { x: pull.x, y: pull.y + 500 }, 'tug', async () => t.ok('pull: 下りてくるシャッターの手前にいる', await front()));
+  await drag('pull', pull, { x: pull.x, y: pull.y + 500 }, 'push', async () => t.ok('pull: 下りてくるシャッターの手前にいる', await front()));
   await t.until(() => document.querySelector('.shutter').matches(':modal') && document.querySelector('.shutter__door').getBoundingClientRect().y === 0);
   await page.waitForTimeout(200);
   t.ok('閉まったシャッターの手前にいて、押す物は遮らない', (await front()) && (await page.evaluate(() => document.elementFromPoint(700, 300)?.closest('.shutter') !== null)));

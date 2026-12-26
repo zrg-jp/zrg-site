@@ -5,19 +5,21 @@ import {
   asleep,
   bedtime,
   canFollow,
-  dragOf,
   goingHome,
+  gripOf,
   hasMoved,
   isAwake,
   isDrag,
   keep,
   moved,
   needsFrame,
+  partner,
   poke,
   restore,
   toggle,
   type Cat,
   type Drag,
+  type Part,
   type Point,
   type Scene,
 } from '../lib/cat.ts';
@@ -54,6 +56,8 @@ export function setupCat() {
   /** 押したままのポインターと、それがドラッグになった時の付き合い方 */
   let press: { id: number; at: Point; target: Element } | null = null;
   let drag: Drag | null = null;
+  /** カーソルを追わずに、そばに居続ける部品か、押す棒 */
+  let held: { el: Element; bar: boolean } | null = null;
   let unit = UNIT;
   let coat = readCoat();
   let bed = bedPoint();
@@ -62,12 +66,16 @@ export function setupCat() {
     pointer,
     follow: follow(),
     drag,
+    part: held && partOf(held.el, held.bar ? pointer : null),
+    scale: unit / UNIT,
     width: document.documentElement.clientWidth,
     height: innerHeight,
   });
   const shutter = need<HTMLDialogElement>(document, '[data-shutter]');
-  const cue = (): Cue => ({
+  const cue = (now = scene()): Cue => ({
     pointer: pointer ?? touched,
+    partner: partner(cat, now),
+    part: now.part,
     peek,
     follow: follow(),
     calm: isCalm(),
@@ -140,12 +148,20 @@ export function setupCat() {
 
   let idle = 0;
   let scrolled = 0;
-  addEventListener('scroll', () => (scrolled = performance.now()), { passive: true });
+  addEventListener(
+    'scroll',
+    () => {
+      scrolled = performance.now();
+      // つかんだまま手を止めていても、部品が動けばついて行く
+      if (held) start();
+    },
+    { passive: true },
+  );
   const step = (dt: number) => {
     const before = cat.mode;
     const now = scene();
     cat = advance(cat, now, dt);
-    const busy = move(rig, cat, cue(), dt);
+    const busy = move(rig, cat, cue(now), dt);
     paint();
     if (before === 'hop' && cat.mode === 'sleep') mew('sleep');
     if (before !== cat.mode && cat.drag === 'carry') paw(cat.mode === 'drag' ? 'pick' : 'put');
@@ -224,10 +240,13 @@ export function setupCat() {
         if (!(e.buttons & 1)) letGo();
         else if (!drag && isAwake(cat) && follow() && isDrag(press.at, at)) {
           const { target } = press;
-          drag = dragOf((parts, grabbed) => {
+          const grip = gripOf((parts, grabbed) => {
             const part = target.closest(parts);
             return part !== null && (!grabbed || part.hasPointerCapture(e.pointerId));
           });
+          drag = grip.drag;
+          const el = grip.bar ? document.querySelector(grip.bar) : grip.stay ? target.closest(grip.parts) : null;
+          held = el && { el, bar: grip.bar !== undefined };
         }
       }
       if (!hasMoved(pointer, at)) return;
@@ -252,6 +271,7 @@ export function setupCat() {
     press = null;
     if (!drag) return;
     drag = null;
+    held = null;
     start();
   };
   addEventListener(
@@ -334,6 +354,14 @@ export function setupCat() {
   else start();
 }
 
+/** 部品の、今の画面での中心と大きさと角度。歯車は SVG の座標変換から、歯の出入りに左右されずに読む。棒は、カーソルの真上か真下の所。隠れている間は null */
+function partOf(el: Element, along: Point | null): Part | null {
+  if (!el.getClientRects().length) return null;
+  const { x, y, width: w, height: h } = el.getBoundingClientRect();
+  const m = el instanceof SVGGraphicsElement ? el.getScreenCTM() : null;
+  return m ? { x: m.e, y: m.f, w, h, turn: Math.atan2(m.b, m.a) } : { x: along?.x ?? x + w / 2, y: y + h / 2, w, h, turn: 0 };
+}
+
 function readCoat(): Coat {
   const c = (name: string) => cssVar(`--cat-${name}`);
   return {
@@ -350,6 +378,8 @@ function readCoat(): Coat {
     bell: c('bell'),
     yarn: c('yarn'),
     yarnShade: c('yarn-shade'),
+    steel: c('steel'),
+    steelShade: c('steel-shade'),
     floor: c('floor'),
   };
 }

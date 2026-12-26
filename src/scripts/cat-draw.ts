@@ -5,12 +5,11 @@ import { height } from '../lib/cat.ts';
 import {
   TAIL_SEGMENT,
   bounce,
+  clasp,
   earFlick,
   eyeOpen,
   foot,
   headOf,
-  mouthOf,
-  paddle,
   place,
   project,
   punch,
@@ -21,6 +20,7 @@ import {
   type Rig,
   type Vec,
 } from '../lib/cat-rig.ts';
+import { WRENCH, handOf, holdOf, type Wrench } from '../lib/cat-wrench.ts';
 import { BALL, type Yarn } from '../lib/cat-yarn.ts';
 import { blend, outline, oval, type Shape } from '../lib/blob.ts';
 
@@ -38,6 +38,8 @@ export interface Coat {
   bell: string;
   yarn: string;
   yarnShade: string;
+  steel: string;
+  steelShade: string;
   floor: string;
 }
 
@@ -117,15 +119,16 @@ export function drawCat(g: CanvasRenderingContext2D, rig: Rig, cat: Cat, coat: C
   g.translate(0, -air);
   g.lineJoin = 'round';
   g.lineCap = 'round';
+  if (rig.wrench) drawTrail(g, rig.wrench, coat);
   // 奥から手前へ。しっぽ、奥の脚、胴と手前の脚、巻いたしっぽの先、首輪、打つ前足、頭
   drawTail(g, tail, coat);
-  for (const l of legs.filter((l) => !l.near).sort((a, b) => a.depth - b.depth)) {
+  for (const l of legs.filter((l) => !l.near && !l.raised).sort((a, b) => a.depth - b.depth)) {
     const path = trace(outline(legShapes(l), 3, 2));
     ink(g, path, coat);
     g.fillStyle = coat.shade;
     g.fill(path);
   }
-  drawBody(g, rig, rump, chest, head, legs.filter((l) => l.near && !l.punch), coat, at);
+  drawBody(g, rig, rump, chest, head, legs.filter((l) => l.near && !l.raised), coat, at);
   if (pose.tipWrap > 1.4) {
     // 体に巻いたしっぽは、手前へ回り込んだ所から先を、体の上に描き足す
     const middle = project(rump).depth;
@@ -143,10 +146,17 @@ export function drawCat(g: CanvasRenderingContext2D, rig: Rig, cat: Cat, coat: C
     g.globalAlpha = 1;
   }
   // 打つ前足は顔より後ろに描き、顔を隠さない
-  for (const l of legs) if (l.punch) drawPunch(g, l, l.punch.hit, coat);
+  const arms = legs.filter((l) => l.raised).sort((a, b) => a.depth - b.depth);
+  const wrench = rig.wrench;
+  if (wrench) {
+    // 腕、レンチ、足先の順に重ね、柄を隠さずに、両手で握って見せる
+    for (const l of arms) drawArm(g, l, coat);
+    if (wrench.gear !== null) drawNut(g, wrench, coat);
+    drawWrench(g, wrench, coat);
+    for (const l of arms) drawPaw(g, l, coat);
+  } else for (const l of arms) drawArm(g, l, coat);
   drawHead(g, rig, head, coat);
   if (yarn) drawYarn(g, yarn, local(yarn), coat);
-  if (rig.rope > 0.03 && rig.seen) drawRope(g, project(mouthOf(rig)), local({ x: rig.seen.x / unit, y: rig.seen.y / unit }), rig, coat);
   g.restore();
 }
 
@@ -201,20 +211,67 @@ const STRANDS = [
   [9, 9, 12.5, 3.2, 5],
 ] as const;
 
-/** 綱引きの綱。くわえた所からカーソルまで。引くほどぴんと張る */
-function drawRope(g: CanvasRenderingContext2D, mouth: { x: number; y: number }, hand: { x: number; y: number }, rig: Rig, coat: Coat) {
-  const end = { x: mix(mouth.x, hand.x, rig.rope), y: mix(mouth.y, hand.y, rig.rope) };
-  const sag = 11 * (1 - rig.stir * 0.85) * rig.rope;
-  const points = Array.from({ length: 7 }, (_, i) => {
-    const k = i / 6;
-    return { x: mix(mouth.x, end.x, k), y: mix(mouth.y, end.y, k) + 4 * k * (1 - k) * sag };
-  });
-  drawThread(g, points, 2.6, coat);
-  // くわえた所の結び目
+/** レンチの輪郭。口（左）が開き、柄（右）の端に吊り穴がある。原点は、はさむ所の真ん中 */
+const SPANNER = new Path2D('M-7.6 -4.2A8.7 8.7 0 0 1 6.6 -5.2C8.4 -2.9 10 -2.5 12 -2.5H29A5 5 0 1 1 29 2.5H12C10 2.5 8.4 2.9 6.6 5.2A8.7 8.7 0 0 1 -7.6 4.2L-6 2.9L1.2 3.5L3.2 0L1.2 -3.5L-6 -2.9Z');
+
+function drawWrench(g: CanvasRenderingContext2D, w: Wrench, coat: Coat) {
+  g.save();
+  g.translate(w.x, w.y);
+  g.rotate(w.turn);
+  // 持っている所を中心に、手の中から伸びて出てくる
+  const hold = holdOf(w.gear);
+  g.translate(hold, 0);
+  g.scale(w.size, w.size);
+  g.translate(-hold, 0);
+  g.strokeStyle = coat.ink;
+  g.lineWidth = LINE * 1.7;
+  g.stroke(SPANNER);
+  g.fillStyle = coat.steel;
+  g.fill(SPANNER);
+  g.strokeStyle = coat.steelShade;
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.moveTo(12, 0);
+  g.lineTo(26, 0);
+  g.stroke();
   g.fillStyle = coat.ink;
-  disc(g, mouth.x, mouth.y, 4.4);
-  g.fillStyle = coat.yarn;
-  disc(g, mouth.x, mouth.y, 3);
+  disc(g, WRENCH.long - 1.9, 0, 1.7);
+  g.restore();
+}
+
+/** 柄の先が通ったあとの、2 本の弧。速く回すほど長く、濃くなる */
+function drawTrail(g: CanvasRenderingContext2D, w: Wrench, coat: Coat) {
+  const back = -Math.sign(w.spin);
+  const k = clamp((Math.abs(w.spin) - 1.5) / 5, 0, 1);
+  if (!k) return;
+  g.globalAlpha = k;
+  g.strokeStyle = coat.steelShade;
+  g.lineWidth = 2;
+  for (const [r, long] of [[WRENCH.long - 1, 0.75], [WRENCH.long - 7, 0.5]]) {
+    g.beginPath();
+    g.arc(w.x, w.y, r, w.turn + back * 0.3, w.turn + back * (0.3 + long * k), back < 0);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+
+/** 歯車の軸のナット。レンチの口にはまり、歯車と一緒に回る */
+function drawNut(g: CanvasRenderingContext2D, w: Wrench, coat: Coat) {
+  const k = w.fix;
+  if (k <= 0) return;
+  g.save();
+  g.translate(w.x, w.y);
+  g.rotate(w.turn);
+  g.scale(k, k);
+  g.beginPath();
+  for (let i = 0; i < 6; i++) g.lineTo(Math.cos((i * Math.PI) / 3) * 5.2 - 1.6, Math.sin((i * Math.PI) / 3) * 5.2);
+  g.closePath();
+  g.fillStyle = coat.collar;
+  g.strokeStyle = coat.ink;
+  g.lineWidth = LINE;
+  g.stroke();
+  g.fill();
+  g.restore();
 }
 
 /** 影は床に残る。跳ぶと小さくなる */
@@ -239,14 +296,17 @@ interface Leg {
   near: boolean;
   /** 座って、太ももに隠れている */
   folded: boolean;
-  punch: ReturnType<typeof punch>;
+  /** 持ち上げて、打つか、レンチを握っている */
+  raised: boolean;
+  /** 猫パンチが当たった瞬間の強さ */
+  hit: number;
 }
 
 function legsOf(rig: Rig, cat: Cat, unit: number, rump: Vec, chest: Vec, at: At): Leg[] {
   const pose = rig.pose;
   const wave = bounce(rig);
-  const hit = punch(cat) ?? paddle(rig);
-  const target = cat.mode === 'swat' ? cat.aim : rig.seen;
+  const hit = punch(cat);
+  const target = cat.aim;
   return [true, false].flatMap((hind) =>
     [true, false].map((right): Leg => {
       const paw = foot(rig, hind, right);
@@ -265,11 +325,17 @@ function legsOf(rig: Rig, cat: Cat, unit: number, rump: Vec, chest: Vec, at: At)
         depth,
         near: depth > -0.6,
         folded: hind && pose.haunch > 0.55,
-        punch: null,
+        raised: false,
+        hit: 0,
       };
+      if (rig.wrench && !hind) {
+        // 手前の手が、口に近い方を握る
+        const grip = handOf(rig.wrench, right === (sideOf(rig) > 0) ? 0 : 1);
+        return { ...leg, ...clasp(leg, grip, clamp(rig.wrench.size, 0, 1)), near: true, raised: true };
+      }
       if (!target || hind || hit?.right !== right) return leg;
       const aim = { x: (target.x - cat.x) / unit, y: (target.y - cat.y) / unit };
-      return { ...leg, ...reach(leg, hit, aim, cat.face), near: true, punch: hit };
+      return { ...leg, ...reach(leg, hit, aim, cat.face), near: true, raised: true, hit: hit.hit };
     }),
   );
 }
@@ -279,17 +345,32 @@ const legShapes = (l: Leg): Shape[] =>
     ? [cone(l.end, 4.4, l.toe, 4)]
     : [cone(l.root, 5.4, l.bend, 4.5), cone(l.bend, 4.5, l.end, 3.9), cone(l.end, 4.2, l.toe, 4)];
 
-function drawPunch(g: CanvasRenderingContext2D, l: Leg, hit: number, coat: Coat) {
+/** 体の前に出した前足 */
+function drawArm(g: CanvasRenderingContext2D, l: Leg, coat: Coat) {
   const path = trace(outline(legShapes(l), 3, 1.8));
   const root = project(l.root);
+  // 付け根には線を引かず、体へ溶かす
+  const beyond = new Path2D();
+  beyond.rect(-FRAME.side, -FRAME.up, FRAME.side * 2, FRAME.up + FRAME.down);
+  beyond.arc(root.x, root.y, 6.4 + LINE, 0, 7);
+  g.save();
+  g.clip(beyond, 'evenodd');
   ink(g, path, coat);
-  // 付け根は体へ溶かす
   g.fillStyle = coat.fur;
-  disc(g, root.x, root.y, 6.4 + LINE);
   g.fill(path);
+  g.restore();
   const tip = project(l.toe);
   const elbow = project(l.bend);
-  if (hit > 0) impact(g, tip.x, tip.y, Math.atan2(tip.y - elbow.y, tip.x - elbow.x), hit, coat);
+  if (l.hit > 0) impact(g, tip.x, tip.y, Math.atan2(tip.y - elbow.y, tip.x - elbow.x), l.hit, coat);
+}
+
+/** レンチの柄に掛けた足先 */
+function drawPaw(g: CanvasRenderingContext2D, l: Leg, coat: Coat) {
+  const { x, y } = project(l.toe);
+  g.fillStyle = coat.ink;
+  disc(g, x, y, 4.1 + LINE * 0.8);
+  g.fillStyle = coat.fur;
+  disc(g, x, y, 4.1);
 }
 
 // --- 胴。手前の脚まで含めて、1 つの輪郭にする ---
