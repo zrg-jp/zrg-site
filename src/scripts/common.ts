@@ -2,6 +2,7 @@
 import { isCalm, isFine, isNight, need, onLight } from './env.ts';
 import { find, log } from './garage.ts';
 import { setupBoxes } from './box.ts';
+import { setupCat } from './cat.ts';
 import { setupLetters } from './letters.ts';
 import { setupLine } from './line.ts';
 import { setupShutter } from './shutter.ts';
@@ -21,6 +22,7 @@ setupBoxes();
 setupLetters();
 setupLine();
 setupShutter();
+setupCat();
 
 document.querySelector('[data-opening-door]')?.addEventListener('animationend', (e) => {
   (e.currentTarget as Element).remove();
