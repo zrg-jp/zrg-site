@@ -359,3 +359,13 @@ test('筒の壁は中心線から同じだけ離れ、道のりを戻ると口�
   const end = fromEnd(points, 0);
   assert.deepEqual([end.x, end.y, end.dx, end.dy], [500, 600, 0, 1]);
 });
+
+test('待機中の球とつまみの矢印は数回動いた後に止まる', () => {
+  for (const [file, names] of [['global', ['sway', 'tilt']], ['race', ['nudge-up', 'nudge-down']]] as const) {
+    const css = readFileSync(new URL(`../src/styles/${file}.css`, import.meta.url), 'utf8');
+    for (const name of names) {
+      const animation = css.match(new RegExp(`animation: ${name} ([^;]+);`))?.[1];
+      assert.ok(animation && !animation.includes('infinite'), name);
+    }
+  }
+});

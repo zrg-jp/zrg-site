@@ -11,7 +11,7 @@ const RING_WIDTH = 6;
 const CAP = { mouth: [-6, 6], end: [-10, 6] } as const;
 
 /** CSS が決めた枠の右端が落ちる線、下端が最初のレールの入口、線の太さが筒の太さになる */
-export function createPipe(svg: SVGSVGElement) {
+export function measurePipe(svg: SVGSVGElement, floor: number) {
   const get = (name: string) => svg.querySelector<SVGElement>(`[data-pipe="${name}"]`)!;
   const parts = {
     shadow: get('shadow'),
@@ -23,14 +23,21 @@ export function createPipe(svg: SVGSVGElement) {
   };
   const line = (points: readonly Point[]) => toPath(points, 1, 1);
 
-  /** mouth は、鐘の背中にある筒の口。floor は、操作パネルの上端。どちらも画面の px */
-  return (mouth: { left: number; top: number }, floor: number) => {
-    const box = svg.getBoundingClientRect();
-    const width = parseFloat(getComputedStyle(svg).strokeWidth);
+  // カメラが動いても、筒の枠はページ上で動かない
+  const box = svg.getBoundingClientRect();
+  const left = box.left + scrollX;
+  const top = box.top + scrollY;
+  const width = parseFloat(getComputedStyle(svg).strokeWidth);
+  let previous: Point | undefined;
+
+  /** mouth は鐘の背中、floor は操作パネルの上端。どちらもページ左上からの px */
+  return (mouth: { left: number; top: number }) => {
     // スタイルが届く前など、大きさが決まらない間は敷かない
     if (!box.width || !Number.isFinite(width) || width <= 0) return;
-    const from = { x: mouth.left - box.left, y: mouth.top - box.top };
-    const { points, fall } = chutePath(from, box.width, box.height, width * 1.9, floor - box.top - width / 2);
+    const from = { x: mouth.left - left, y: mouth.top - top };
+    if (previous?.x === from.x && previous.y === from.y) return;
+    previous = from;
+    const { points, fall } = chutePath(from, box.width, box.height, width * 1.9, floor - top - width / 2);
     const half = width / 2;
     const length = lengthOf(points);
 
@@ -61,7 +68,7 @@ export function createPipe(svg: SVGSVGElement) {
     }
 
     chute.fall = fall;
-    chute.points = points.map((p) => ({ x: p.x + box.left + scrollX, y: p.y + box.top + scrollY }));
+    chute.points = points.map((p) => ({ x: p.x + left, y: p.y + top }));
     emit('pipe', null);
   };
 }

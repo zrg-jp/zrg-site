@@ -828,6 +828,22 @@ async function orrery(t) {
   await t.until(() => document.querySelector('[data-orrery]').dataset.done === '16/16', null, 45000);
   t.ok('天体模型が 16 サンプルまで描けて止まる', true);
   await t.shot('work-orrery');
+  // 入力後、実際に積算用バッファに描いた大きさを記録する
+  await page.evaluate(() => {
+    const gl = document.querySelector('.orrery canvas').getContext('webgl2');
+    const viewport = gl.viewport.bind(gl);
+    const bind = gl.bindFramebuffer.bind(gl);
+    let target = false;
+    window.traceSizes = [];
+    gl.bindFramebuffer = (type, buffer) => {
+      target = !!buffer;
+      bind(type, buffer);
+    };
+    gl.viewport = (x, y, w, h) => {
+      if (target) window.traceSizes.push([w, h]);
+      viewport(x, y, w, h);
+    };
+  });
   await page.locator('#o-frame').fill('0');
   await page.locator('#o-samples').fill('0');
   await page.locator('#o-shutter').fill('50');
@@ -846,6 +862,11 @@ async function orrery(t) {
   await page.mouse.up();
   t.ok('絵をなぞるとフレームが進む', Math.abs(Number(await t.text('[data-out="frame"]')) - 45) <= 2, await t.text('[data-out="frame"]'));
   t.ok('寄り道「天体模型」が記録される', (await t.found()).includes('orrery'));
+  await t.until(() => document.querySelector('[data-orrery]').dataset.done === '3/3', null, 25000);
+  const sizes = await page.evaluate(() => window.traceSizes);
+  t.ok('操作中は縮小し、静止後は 720×405 で 3 枚を積算する',
+    sizes.some(([w, h]) => w < 720 && h < 405 && w * 9 === h * 16) &&
+    sizes.length >= 4 && sizes.slice(-3).every(([w, h]) => w === 720 && h === 405), JSON.stringify(sizes));
   await page.locator('[data-real]').check();
   t.ok('実物の PNG に切り替わる', (await t.text('[data-label]')) === 'mfr で描いた実物');
   await page.waitForTimeout(150);
@@ -1613,13 +1634,62 @@ async function bottom(t) {
   }
 }
 
+async function railMeasure(t) {
+  const { page } = t;
+  await t.home();
+  await page.evaluate(() => document.fonts.ready);
+  const settledLayout = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await settledLayout();
+  const result = await page.evaluate(() => {
+    const tube = document.querySelector('[data-tube]');
+    const rect = tube.getBoundingClientRect.bind(tube);
+    let reads = 0;
+    tube.getBoundingClientRect = () => {
+      reads++;
+      return rect();
+    };
+    const rail = document.querySelector('[data-rail]');
+    const before = rail.getAttribute('d');
+    document.querySelector('[data-knob]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    return { reads, changed: before !== rail.getAttribute('d') };
+  });
+  t.ok('高さだけ変えると、筒の位置を読み直さずにレールが曲がる', result.changed && result.reads === 0, JSON.stringify(result));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settledLayout();
+  const gap = await page.evaluate(() => {
+    const tube = document.querySelector('[data-tube]').getBoundingClientRect();
+    const rail = document.querySelectorAll('[data-edge]')[1].querySelector('[data-rail]');
+    const start = rail.getPointAtLength(0).matrixTransform(rail.getScreenCTM());
+    return Math.abs(start.x - tube.left - tube.width / 2);
+  });
+  t.ok('幅を変えても次のレールは筒の中央から始まる', gap < 1, String(gap));
+}
+
 /**
  * 筒とレールが途切れない。ヒーローの筒は、ゴールの鐘から最初のレールまで 1 本で続き、
  * 以降の筒は、前の境目の出口から次の境目のレールの始まりまで続く（浮き・ずれ・すき間がない）
  */
-async function tubes(t) {
+async function tubes(t, wide = false) {
   const { page } = t;
   await t.home();
+  let before;
+  if (wide) {
+    // vw による寸法変更を止め、中央寄せの枠が横に動くだけの状態を作る。
+    await page.evaluate(() => {
+      const race = document.querySelector('.race');
+      const head = race.querySelector('.race__head');
+      head.style.fontSize = getComputedStyle(head).fontSize;
+      race.style.setProperty('--gutter', '72px');
+      race.style.setProperty('--lane', '72px');
+      race.style.setProperty('--edge', '187.2px');
+      race.style.maxWidth = '1440px';
+      race.style.marginInline = 'auto';
+    });
+    before = await pipeNow(page);
+    await page.waitForFunction(() => document.querySelector('[data-ball][data-out]'));
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  }
   // ゴールした球が、筒の中を通って出てくる。球の中心と、筒の中心線の距離を毎コマ測る
   const watch = () => page.evaluate(
     () =>
@@ -1668,6 +1738,12 @@ async function tubes(t) {
     out && ride.length > 3 && ride[0].s < 0.35 && worst <= 4,
     `${ride.length} コマ / 最初 ${ride[0].s.toFixed(2)} / ずれ ${worst.toFixed(1)}px`,
   );
+  if (wide) {
+    const after = await pipeNow(page);
+    t.ok('1440→1600px で模型の幅は変わらず、筒の口が 80px 右に移る',
+      before.stage.width === after.stage.width && Math.abs(after.line[0].x - before.line[0].x - 80) < 1);
+    return;
+  }
   // 落ちている途中でページの幅が変わっても筒から外れず、転がし直したら、落ちかけの球は残らない
   const disturb = () => page.evaluate(async () => {
     const ball = document.querySelector('[data-ball]');
@@ -2488,7 +2564,7 @@ async function night(t) {
 
 const jobs = [];
 for (const [name, size] of Object.entries(sizes)) {
-  for (const [part, run] of Object.entries({ race, raceKeys, tools, journey, ruler, shutter, spill, orrery, plugins, report, pages, layout, tubes, dropFit, bottom, phonePlace })) {
+  for (const [part, run] of Object.entries({ race, raceKeys, tools, journey, ruler, shutter, spill, orrery, plugins, report, pages, layout, tubes: (t) => tubes(t), dropFit, bottom, phonePlace })) {
     // 3D に関わらない組では、時間のかかるソフトウェア描画を省く
     const webgl = ['race', 'raceKeys', 'tools', 'orrery', 'shutter'].includes(part);
     jobs.push([`${name}-${part}`, { ...size, webgl }, (t) => run(t, size.touch)]);
@@ -2506,6 +2582,8 @@ jobs.push(['sp390-rulerEdge', { ...sizes.sp390, webgl: false, calm: true }, rule
 jobs.push(['sp390-rulerRestore', { ...sizes.sp390, webgl: false, calm: true }, rulerRestore]);
 jobs.push(['sp390-rulerRestoreAnimated', { ...sizes.sp390, webgl: false, calm: true }, (t) => rulerRestore(t, true)]);
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
+jobs.push(['pc1440-wideTubes', { ...sizes.pc1440, webgl: false }, (t) => tubes(t, true)]);
+jobs.push(['pc1440-railMeasure', { ...sizes.pc1440, calm: true, webgl: false }, railMeasure]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);
 jobs.push(['pc1440-raceBest', { ...sizes.pc1440, webgl: false, calm: true }, raceBest]);
 jobs.push(['pc1440-noStorage', { ...sizes.pc1440, webgl: false }, noStorage]);

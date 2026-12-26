@@ -1,3 +1,4 @@
+// ADR-20261226-1609
 // ADR-20261223-1216
 // ページを貫くレールと、そこを転がる球。スクロールは奪わず、読んでいる高さへ球が追いつく。
 import { fromEnd, lengthOf, PIPE_GAP } from '../lib/chute.ts';
@@ -19,7 +20,7 @@ interface Zone {
   paint: SVGElement;
   pegs: SVGGElement[];
   /** ページの左上から測った、境目の位置と大きさ */
-  box: { y: number; w: number; h: number };
+  box: { left: number; y: number; w: number; h: number; tubeX: number };
   /** 塗り終えた割合。同じ値なら書き換えない */
   painted: number;
   points: Point[];
@@ -47,7 +48,7 @@ export function setupLine() {
     rails: [...el.querySelectorAll<SVGPathElement>('.edge [data-rail]')],
     paint: need<SVGElement>(el, '[data-paint]'),
     pegs: [...el.querySelectorAll<SVGGElement>('[data-peg]')],
-    box: { y: 0, w: 1, h: 1 },
+    box: { left: 0, y: 0, w: 1, h: 1, tubeX: 0 },
     painted: -1,
     points: [],
   }));
@@ -59,16 +60,28 @@ export function setupLine() {
   let page = 1;
   let mouth: Point = { x: 0, y: 0 };
 
+  let viewport = innerHeight;
+  let top = scrollY;
+  let guide: HTMLElement | undefined;
+  let hintWidth = 0;
+  let right = 0;
+  let placeHint: (() => void) | undefined;
+
+  // ばねで変わるのは道の形だけ。筒の横位置や案内の幅は配置が変わった時だけ読む。
   function measure() {
-    const top = scrollY;
+    top = scrollY;
+    const left = scrollX;
+    viewport = innerHeight;
+    right = innerWidth;
+    hintWidth = guide?.offsetWidth ?? 0;
     radius = ball.offsetWidth / 2;
     page = document.documentElement.scrollHeight;
     for (const z of zones) {
       const b = z.edge.getBoundingClientRect();
-      z.box = { y: b.top + top, w: b.width, h: b.height };
+      const t = z.tube.getBoundingClientRect();
+      z.box = { left: b.left, y: b.top + top, w: b.width, h: b.height, tubeX: t.left + left + t.width / 2 };
     }
-    const tube = zones[0].tube.getBoundingClientRect();
-    const middle = tube.left + tube.width / 2;
+    const middle = zones[0].box.tubeX;
     inset = Math.min(middle, zones[0].box.w - middle) / zones[0].box.w;
     if (box) {
       const b = box.getBoundingClientRect();
@@ -81,11 +94,6 @@ export function setupLine() {
   function redraw() {
     const lift = radius + RAIL;
     const legs: Leg[] = [];
-    // 筒の中心は、書き換えの前にまとめて測る（top と height を書いた後に測ると、そのたびに配置を計算し直す）
-    const middles = zones.map((z) => {
-      const t = z.tube.getBoundingClientRect();
-      return t.left + t.width / 2 + scrollX;
-    });
     zones.forEach((z, i) => {
       const { w, h, y } = z.box;
       z.points = edgePoints(shape.soft, z.dir, inset);
@@ -118,7 +126,7 @@ export function setupLine() {
         from.tube.style.top = `${head - from.box.y}px`;
         from.tube.style.height = `${foot - head}px`;
         // 球は、筒の中心線をまっすぐ落ちる。入口で中心へ寄り、口を出たら次のレールへ載る
-        const cx = middles[i - 1];
+        const cx = from.box.tubeX;
         const way = [out, { x: cx, y: Math.min(out.y + radius * 1.2, foot) }, { x: cx, y: foot }, path[0]];
         // 筒が短くて同じ点が続く時は、長さ 0 の区間を作らない
         legs.push({ kind: 'drop', points: way.filter((p, k) => !k || p.x !== way[k - 1].x || p.y !== way[k - 1].y) });
@@ -132,7 +140,8 @@ export function setupLine() {
         kind: 'drop',
         points: [end, { x: end.x + (mouth.x - end.x) * 0.6, y: end.y + 4 }, { x: mouth.x, y: end.y + 24 }, mouth],
       });
-    route = new Route(legs, innerHeight * SLOW, page - 2);
+    placeHint?.();
+    route = new Route(legs, viewport * SLOW, page - 2);
     for (const z of zones) z.painted = -1;
     if (inChute) {
       // 落ちている途中で大きさが変わっても、筒の出口は新しいレールの始まりにある
@@ -172,7 +181,7 @@ export function setupLine() {
   const waiting = () => (firstTube ? route.from + (route.spans[0].to - route.from) * WAIT : route.from);
   const target = () => {
     if (firstTube && air > radius) return Math.max(q, route.from);
-    return Math.min(Math.max(readingLine(scrollY, innerHeight, page), waiting()), route.to);
+    return Math.min(Math.max(readingLine(top, viewport, page), waiting()), route.to);
   };
 
   function light(i: number, quiet: boolean) {
@@ -213,7 +222,7 @@ export function setupLine() {
 
   function step(dt: number): boolean {
     const goal = target();
-    if (q < 0) jumpTo(firstTube && scrollY < 40 ? route.from : goal);
+    if (q < 0) jumpTo(firstTube && top < 40 ? route.from : goal);
     if (isCalm()) {
       // 動かさずに、いま読んでいる区画の入口へ置く
       settle();
@@ -226,14 +235,14 @@ export function setupLine() {
       return false;
     }
     const far = goal - q;
-    if (Math.abs(far) > innerHeight * JUMP) jumpTo(goal - Math.sign(far) * innerHeight * 1.1);
+    if (Math.abs(far) > viewport * JUMP) jumpTo(goal - Math.sign(far) * viewport * 1.1);
     pull(reading, goal, dt, 70, 15.5, 0.2);
     q = Math.min(Math.max(reading.value, route.from), route.to);
     const before = at;
     at = route.at(q);
     const dx = at.x - before.x;
     const dy = at.y - before.y;
-    const jumped = Math.abs(dy) > innerHeight;
+    const jumped = Math.abs(dy) > viewport;
     const onEdge = route.spans[at.leg].kind === 'edge';
     if (!jumped) angle += (onEdge ? dx : dx + dy * 0.35) / radius;
 
@@ -263,7 +272,7 @@ export function setupLine() {
     }
     // 球が出てくる前のレールは、まだどこも塗られていない
     paint(released ? at.leg : -1);
-    ball.classList.toggle('is-waiting', !!firstTube && released && air === 0 && scrollY < 40 && Math.abs(q - waiting()) < 1);
+    ball.classList.toggle('is-waiting', !!firstTube && released && air === 0 && top < 40 && Math.abs(q - waiting()) < 1);
     show();
 
     const px = Math.hypot(dx, dy) / Math.max(dt, 0.001);
@@ -335,17 +344,14 @@ export function setupLine() {
   addEventListener(
     'scroll',
     () => {
+      const last = top;
+      top = scrollY;
+      gears.push(Math.max(-0.12, Math.min(0.12, (top - last) / 2600)));
       if (!ball.hasAttribute('data-out')) release(true);
       run(step);
     },
     { passive: true },
   );
-  let lastScroll = scrollY;
-  addEventListener('scroll', () => {
-    gears.push(Math.max(-0.12, Math.min(0.12, (scrollY - lastScroll) / 2600)));
-    lastScroll = scrollY;
-  }, { passive: true });
-
   ball.addEventListener('pointerdown', () => {
     if (isCalm() || air > 0) return;
     airSpeed = 620;
@@ -437,6 +443,7 @@ export function setupLine() {
   if (!recall('hint-edge')) {
     const first = zones[0];
     const hint = document.createElement('p');
+    guide = hint;
     hint.className = 'edge__hint';
     hint.setAttribute('aria-hidden', 'true');
     hint.textContent = 'ここの赤丸でも曲げられます';
@@ -445,19 +452,20 @@ export function setupLine() {
       hint.remove();
       store('hint-edge', '1');
       io.disconnect();
-      removeEventListener('resize', place);
+      sizes.unobserve(hint);
+      guide = undefined;
+      placeHint = undefined;
     };
     /** つまみの赤丸（半径 13px、触れている間 18px）と重ならない位置。丸の最下点の下に置く */
-    const place = () => {
-      if (!hint.isConnected || !first.points?.length) return;
-      const b = first.edge.getBoundingClientRect();
-      const w = hint.offsetWidth;
+    placeHint = () => {
+      const b = first.box;
+      const w = hintWidth;
       const pegs = KNOB_X.map((x) => {
         const p = first.points[Math.round((x / WIDTH) * (first.points.length - 1))];
-        return { x: p.x * b.width, y: p.y * b.height };
+        return { x: p.x * b.w, y: p.y * b.h };
       });
       // 2 番目のつまみの下を基本に、画面からはみ出さないよう左右を収める
-      const left = Math.min(Math.max(pegs[1].x - w / 2, 8 - b.left), innerWidth - 8 - w - b.left);
+      const left = Math.min(Math.max(pegs[1].x - w / 2, 8 - b.left), right - 8 - w - b.left);
       let top = pegs[1].y + 28;
       for (const p of pegs) if (p.x > left - 18 && p.x < left + w + 18) top = Math.max(top, p.y + 18 + 8);
       hint.style.setProperty('--hx', `${left.toFixed(1)}px`);
@@ -484,11 +492,6 @@ export function setupLine() {
       },
       { threshold: [0, 0.98] },
     );
-    // 赤丸の位置は起動の最後の measure で決まるので、その後に置く
-    queueMicrotask(place);
-    addEventListener('resize', place);
-    // 赤丸の位置はレールの形で変わるので、形が変わったら置き直す（redraw の後に動くよう 1 拍遅らせる）
-    on('soft', () => hint.isConnected && queueMicrotask(place));
     io.observe(hint);
     first.edge.addEventListener('pointerdown', dismiss, { once: true });
   }
@@ -500,8 +503,16 @@ export function setupLine() {
   if (!firstTube) ball.dataset.out = '';
   on('soft', redraw);
   addEventListener('resize', measure);
-  new ResizeObserver(measure).observe(document.body);
+  const sizes = new ResizeObserver(measure);
+  sizes.observe(document.body);
+  sizes.observe(ball);
+  for (const z of zones) {
+    sizes.observe(z.el);
+    sizes.observe(z.edge);
+  }
+  if (guide) sizes.observe(guide);
+  if (box) sizes.observe(box);
   measure();
   // 途中から開いた時は、そこまでの照明を先に点けておく
-  if (scrollY > 40) release(true);
+  if (top > 40) release(true);
 }
