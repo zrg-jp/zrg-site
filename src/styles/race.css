@@ -159,10 +159,10 @@
 }
 /* まだ誰も触っていない間は、矢印を小さく動かして誘う */
 .race:not([data-touched]) .race__knob:not(:hover) i::before {
-  animation: nudge-up 0.8s ease-in-out infinite alternate;
+  animation: nudge-up 0.8s ease-in-out 4 alternate;
 }
 .race:not([data-touched]) .race__knob:not(:hover) i::after {
-  animation: nudge-down 0.8s ease-in-out infinite alternate;
+  animation: nudge-down 0.8s ease-in-out 4 alternate;
 }
 @keyframes nudge-up {
   to {

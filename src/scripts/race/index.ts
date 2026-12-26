@@ -18,11 +18,11 @@ import {
   type Run,
   type Track,
 } from '../../lib/track.ts';
-import { isCalm, isNight, need, recall, setNight, store } from '../env.ts';
+import { isCalm, isNight, need, recall, setNight, store, whenNear } from '../env.ts';
 import { bend, emit, find, jolt, log, name, on, shape } from '../garage.ts';
 import { bell, buzz, clack, pluck, setRoll, stopRoll } from '../sound.ts';
 import { halt, run } from '../ticker.ts';
-import { createPipe } from './pipe.ts';
+import { measurePipe } from './pipe.ts';
 import { createSvgView } from './svg-view.ts';
 import type { BallState, RaceView, ToolName } from './view.ts';
 
@@ -45,7 +45,7 @@ const bestLine = need<HTMLElement>(root, '[data-best]');
 const calmNote = need<HTMLElement>(root, '[data-calm-note]');
 
 let view: RaceView = createSvgView(svg);
-const layPipe = createPipe(need<SVGSVGElement>(root, '[data-first]'));
+const pipe = need<SVGSVGElement>(root, '[data-first]');
 const straight = straightTrack();
 const straightRun = simulate(straight);
 const fastest = simulate(cycloidTrack()).time!;
@@ -83,30 +83,41 @@ function draw() {
   });
 }
 
+// 配置を測るのは枠や名札の寸法が変わった時だけ。カメラの追従中は投影だけを更新する。
+function measureStage() {
+  const box = stage.getBoundingClientRect();
+  return {
+    left: box.left + scrollX,
+    top: box.top + scrollY,
+    halves: toolButtons.map((b) => b.offsetWidth / 2),
+    layPipe: measurePipe(pipe, panel.getBoundingClientRect().top + scrollY),
+  };
+}
+let layout = measureStage();
+
 function placeButtons() {
+  const positions = knobButtons.map((b, i) => view.project(Number(b.dataset.x), shape.knobs[i]));
+  const mouth = view.outlet();
+  placeTags(positions[0].left);
+  layout.layPipe({ left: layout.left + mouth.left, top: layout.top + mouth.top });
   knobButtons.forEach((b, i) => {
-    const p = view.project(Number(b.dataset.x), shape.knobs[i]);
+    const p = positions[i];
     b.style.translate = `${p.left}px ${p.top}px`;
     b.setAttribute('aria-valuenow', String(Math.round(shape.knobs[i] * 100)));
     b.setAttribute('aria-valuetext', `高さ ${Math.round(shape.knobs[i] * 100)} センチ`);
   });
-  const box = stage.getBoundingClientRect();
-  const mouth = view.outlet();
-  layPipe({ left: box.left + mouth.left, top: box.top + mouth.top }, panel.getBoundingClientRect().top);
-  placeTags(box);
 }
 
 /** 名札は道具の脇が基本。模型が小さい時も、名札どうし・左端のつまみと重ならず、画面の外へも出ないように寄せる */
-function placeTags(box: DOMRect) {
+function placeTags(knob: number) {
   const tags = toolButtons
-    .map((b) => ({ b, half: b.offsetWidth / 2, ...view.toolAt(b.dataset.tool as ToolName) }))
+    .map((b, i) => ({ b, half: layout.halves[i], ...view.toolAt(b.dataset.tool as ToolName) }))
     .sort((p, q) => p.top - q.top);
   if (!tags.length) return;
   const middle = tags.reduce((sum, t) => sum + t.top, 0) / tags.length;
   const gap = Math.max((tags[tags.length - 1].top - tags[0].top) / Math.max(tags.length - 1, 1), TAG_GAP);
-  const knob = view.project(KNOB_X[0], shape.knobs[0]).left;
   tags.forEach(({ b, half, left }, i) => {
-    const x = Math.max(Math.min(left, knob - half - 24), half + 8 - box.left);
+    const x = Math.max(Math.min(left, knob - half - 24), half + 8 - layout.left);
     b.style.setProperty('--x', `${x.toFixed(1)}px`);
     b.style.setProperty('--y', `${(middle + (i - (tags.length - 1) / 2) * gap).toFixed(1)}px`);
   });
@@ -280,13 +291,15 @@ const curved = () => {
   log(`レールを曲げた（${shape.detour.toFixed(2)} 倍）`);
 };
 
+let dragging = 0;
 knobButtons.forEach((button, i) => {
   let grab: { startY: number; from: number; perMeter: number } | null = null;
   button.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (grab || e.button !== 0) return;
     button.setPointerCapture(e.pointerId);
     const x = Number(button.dataset.x);
     const perMeter = view.project(x, 0).top - view.project(x, 1).top;
+    dragging++;
     grab = { startY: e.clientY, from: shape.knobs[i], perMeter };
     clearTimeout(later);
     view.highlight(i);
@@ -299,6 +312,7 @@ knobButtons.forEach((button, i) => {
   const release = () => {
     if (!grab) return;
     const changed = Math.abs(grab.from - shape.knobs[i]) > 0.001;
+    dragging--;
     grab = null;
     view.highlight(null);
     if (!changed) return;
@@ -307,6 +321,7 @@ knobButtons.forEach((button, i) => {
   };
   button.addEventListener('pointerup', release);
   button.addEventListener('pointercancel', release);
+  button.addEventListener('lostpointercapture', release);
   button.addEventListener('pointerenter', () => view.highlight(i));
   button.addEventListener('pointerleave', () => !grab && view.highlight(null));
   button.addEventListener('focus', () => view.highlight(i));
@@ -452,9 +467,14 @@ calmNote.hidden = !isCalm();
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => (calmNote.hidden = !e.matches));
 root.dataset.ready = 'svg';
 // 結果の文で操作パネルの高さが変わると筒の長さも変わるので、レース全体の大きさも見る
-const sized = new ResizeObserver(placeButtons);
-sized.observe(stage);
-sized.observe(root);
+function remeasure() {
+  layout = measureStage();
+  placeButtons();
+}
+const sized = new ResizeObserver(remeasure);
+for (const el of [document.body, stage, root, panel, pipe, ...toolButtons]) sized.observe(el);
+// 最大幅で中央寄せされた枠は、寸法が変わらなくてもページ上の位置が変わる。
+window.addEventListener('resize', remeasure);
 
 /** 見えている間に 1 度だけ自動で転がす。よそで形を変えて戻って来た時も転がす */
 function rollWhenSeen() {
@@ -475,23 +495,34 @@ function fallBack() {
   draw();
 }
 
-const probe = document.createElement('canvas').getContext('webgl2');
-if (probe) {
-  probe.getExtension('WEBGL_lose_context')?.loseContext();
-  import('./three-view.ts')
-    .then(({ createThreeView }) => {
-      view = createThreeView(canvas, stage);
+// 図で操作できるまま、描画と入力の合間に 3D の準備を進める。
+async function nextPart() {
+  do {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+    const box = stage.getBoundingClientRect();
+    if (box.bottom < 0 || box.top > innerHeight) await new Promise<void>((resolve) => whenNear(stage, resolve, '0px'));
+  } while (dragging || working || playing);
+}
+
+whenNear(stage, async () => {
+  await nextPart();
+  // 実際に描く canvas を使い、判定だけのために別のコンテキストを作らない
+  try {
+    if (canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'low-power' })) {
+      const { createThreeView } = await import('./three-view.ts');
+      await nextPart();
+      view = await createThreeView(canvas, stage, nextPart);
       view.mark(name.mark);
       canvas.addEventListener('race:frame', placeButtons);
-      canvas.addEventListener('race:lost', fallBack);
-      root.dataset.ready = '3d';
+      canvas.addEventListener('race:lost', fallBack, { once: true });
       placeButtons();
       draw();
-      rollWhenSeen();
-    })
-    .catch((error) => {
-      console.warn('3D 表示を使えないため、図で表示します。', error);
-      fallBack();
-      rollWhenSeen();
-    });
-} else rollWhenSeen();
+      if (mineBall.x >= WIDTH) view.leave();
+      root.dataset.ready = '3d';
+    }
+  } catch (error) {
+    console.warn('3D 表示を使えないため、図で表示します。', error);
+    fallBack();
+  }
+  rollWhenSeen();
+}, '0px');

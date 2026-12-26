@@ -1,3 +1,4 @@
+// ADR-20261226-1609
 // metal-frame-renderer の作例 orrery.py（MIT）を、WebGL2 で描き直す近似。
 // 光線を 1 本ずつ重ねていくので、samples を上げるほどざらつきが減る。
 import { presets } from '../lib/track.ts';
@@ -100,18 +101,30 @@ void main(){
   vec3 target=eye+(f+r*uv.x+u*uv.y)*focus;
   ro=eye+lens;rd=normalize(target-ro);
   vec3 sum=vec3(0),keep=vec3(1);
-  for(int bounce=0;bounce<2;bounce++){
-    vec3 view=rd;
-    if(!scene()){sum+=keep*studio(rd);keep=vec3(0);break;}
-    Hit h=best;vec3 p=ro+rd*h.t,n=h.n;if(dot(n,rd)>0.)n=-n;
+  // 反射 2 回 ×（視線、光源への影、周囲の遮り）。大きな scene の展開を 1 箇所に抑える
+  Hit h;
+  vec3 view, p, n, L;
+  float d, power;
+  bool lit;
+  for(int ray=0;ray<6;ray++){
+    bool hit=scene();
+    if(ray%3==0){
+      if(!hit){sum+=keep*studio(rd);break;}
+      h=best;view=rd;p=ro+rd*h.t;n=h.n;if(dot(n,rd)>0.)n=-n;
+      // 昼は面光源、夜は真ん中の球へ光線を飛ばす
+      if(night<.5){L=normalize(vec3(-3.6,-3.2,8.)+disc()*1.5-p*.35);power=.62;}
+      else{vec3 to=vec3(0,0,1.7)+disc()*.6-p;d=length(to);L=to/d;power=4.2/(d*d+.5);}
+      ro=p+n*2e-3;rd=L;
+      continue;
+    }
+    if(ray%3==1){
+      lit=night<.5?!hit:hit&&best.glow>.05&&best.t<d+.1;
+      rd=normalize(n+disc()*.98);
+      continue;
+    }
+    bool open=!hit||best.t>1.6;
     float fres=pow(1.-max(dot(n,-view),0.),5.);
     vec3 F=mix(vec3(.04),h.c,h.metal);F+=(1.-F)*fres;
-    // 影：面光源の 1 点へ光線を飛ばす。夜は、真ん中の球が光源になる
-    vec3 L;bool lit;float power;
-    if(night<.5){L=normalize(vec3(-3.6,-3.2,8.)+disc()*1.5-p*.35);ro=p+n*2e-3;rd=L;lit=!scene();power=.62;}
-    else{vec3 to=vec3(0,0,1.7)+disc()*.6-p;float d=length(to);L=to/d;ro=p+n*2e-3;rd=L;lit=scene()&&best.glow>.05&&best.t<d+.1;power=4.2/(d*d+.5);}
-    // まわりの光の遮り
-    rd=normalize(n+disc()*.98);bool open=!scene()||best.t>1.6;
     vec3 diffuse=h.c*(1.-h.metal*.75);
     vec3 warm=mix(vec3(1.05,1.,.93)*1.02,vec3(1.,.62,.30),night),cool=mix(vec3(.42,.47,.53),vec3(.018,.026,.055),night);
     sum+=keep*(1.-F)*diffuse*((lit?max(dot(n,L),0.):0.)*warm*power+(open?cool:cool*.3)*(.8+.35*n.z));
@@ -119,14 +132,14 @@ void main(){
     if(h.rough>.5)break;
     keep*=F;
     ro=p+n*2e-3;rd=normalize(reflect(view,n)+disc()*h.rough*h.rough*1.1);
-    if(bounce==1){sum+=keep*studio(rd)*.8;}
+    if(ray==5){sum+=keep*studio(rd)*.8;}
   }
   color=vec4(min(sum,vec3(6.)),1.);
 }`;
 
 const SHOW = `#version 300 es
-precision highp float;uniform sampler2D sum;uniform float n;out vec4 color;
-void main(){vec3 c=texelFetch(sum,ivec2(gl_FragCoord.xy),0).rgb/n;
+precision highp float;uniform sampler2D sum;uniform float n;uniform int scale;out vec4 color;
+void main(){vec3 c=texelFetch(sum,ivec2(gl_FragCoord.xy)/scale,0).rgb/n;
 c=c*(1.+c*.02)/(1.+c*.12);color=vec4(mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)),1.);}`;
 
 export function start(root: HTMLElement) {
@@ -140,7 +153,8 @@ export function start(root: HTMLElement) {
   const controls = { frame: input('frame'), samples: input('samples'), shutter: input('shutter'), gate: input('gate') };
 
   /** 小数のフレーム。スライダーは整数しか持てないので、別に覚えておく */
-  let frame = 0;
+  // 遅延読み込みが終わる前の入力も最初の絵に反映する
+  let frame = Number(controls.frame.value);
   const read = () => ({
     frame: Math.round(frame) % 180,
     samples: SAMPLES[Number(controls.samples.value)],
@@ -179,15 +193,38 @@ export function start(root: HTMLElement) {
       });
   }
 
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'low-power' });
-  const usable = gl?.getExtension('EXT_color_buffer_float') && gl.getExtension('EXT_float_blend');
-  if (!gl || !usable) return fallback();
-  try {
-    live(gl);
-  } catch (error) {
-    // シェーダーのコンパイル・リンク・描画先の作成に失敗した時
-    console.warn('天体模型の描き直しを始められません', error);
-    fallback();
+  // 通過中は実画像を保つ。操作が先なら、対象のハンドラーが呼ばれる前に初期化する。
+  describe();
+  let timer = 0;
+  const pending = new AbortController();
+  let nearby = false;
+  const observer = new IntersectionObserver((entries) => {
+    nearby = entries[entries.length - 1].isIntersecting;
+    schedule();
+  });
+  function schedule() {
+    clearTimeout(timer);
+    if (nearby) timer = window.setTimeout(init, 300);
+  }
+  observer.observe(root);
+  addEventListener('scroll', schedule, { passive: true, signal: pending.signal });
+  for (const event of ['input', 'pointerdown'])
+    root.addEventListener(event, init, { capture: true, signal: pending.signal });
+
+  function init() {
+    pending.abort();
+    observer.disconnect();
+    clearTimeout(timer);
+    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'low-power' });
+    const usable = gl?.getExtension('EXT_color_buffer_float') && gl.getExtension('EXT_float_blend');
+    if (!gl || !usable) return fallback();
+    try {
+      live(gl);
+    } catch (error) {
+      // シェーダーのコンパイル・リンク・描画先の作成に失敗した時
+      console.warn('天体模型の描き直しを始められません', error);
+      fallback();
+    }
   }
 
   function live(gl: WebGL2RenderingContext) {
@@ -221,6 +258,7 @@ export function start(root: HTMLElement) {
     lean: u(trace, 'lean'),
     pass: u(trace, 'pass'),
     n: u(show, 'n'),
+    scale: u(show, 'scale'),
   };
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -248,32 +286,44 @@ export function start(root: HTMLElement) {
   /** 描画の終わりを知らせる印。前の分が終わるまで次を積まないので、遅い端末でも画面が固まらない */
   let fence: WebGLSync | null = null;
   let sent = 0;
+  let preview = false;
+  let refine = 0;
+  let fullBatch = false;
+  document.addEventListener('visibilitychange', () => { fullBatch = false; });
   function tick(_: number, now: number): boolean {
     if (fence) {
       if (gl!.clientWaitSync(fence, 0, 0) === gl!.TIMEOUT_EXPIRED) return true;
       gl!.deleteSync(fence);
       fence = null;
-      const cost = (now - sent) / batch;
-      if (now - sent < 20) batch = Math.min(batch + 1, 6);
-      else if (now - sent > 34) batch = Math.max(1, Math.floor(batch / 2));
-      // 1 枚描くだけで息切れする端末では、スクロールに合わせた描き直しをやめる
-      heavy = cost > 90;
+      // 縮小表示や別タブでの待ち時間は、仕上げの描画速度に算入しない
+      if (fullBatch) {
+        heavy = (now - sent) / batch > 90;
+        if (now - sent < 20) batch = Math.min(batch + 1, 6);
+        else if (now - sent > 34) batch = Math.max(1, Math.floor(batch / 2));
+      }
     }
     if (!seen.visible || real.checked || done >= goal()) return false;
-    for (let i = 0; i < batch && done < goal(); i++) trace1();
+    // 最新の入力を 240×135 で 1 枚だけ描き、静止後は同じバッファを全面クリアして積み直す
+    fullBatch = !refine;
+    if (preview) {
+      trace1(3);
+      preview = false;
+    } else if (refine) return false;
+    else for (let i = 0; i < batch && done < goal(); i++) trace1(1);
     fence = gl!.fenceSync(gl!.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl!.flush();
     sent = now;
     return true;
   }
-  function trace1() {
+  function trace1(scale: number) {
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, target);
     if (done === 0) {
       gl!.clearColor(0, 0, 0, 0);
       gl!.clear(gl!.COLOR_BUFFER_BIT);
     }
     gl!.useProgram(trace);
-    gl!.uniform2f(at.size, W, H);
+    gl!.viewport(0, 0, W / scale, H / scale);
+    gl!.uniform2f(at.size, W / scale, H / scale);
     gl!.uniform1f(at.frame, frame);
     gl!.uniform1f(at.night, night);
     gl!.uniform4fv(at.lean, lean());
@@ -283,10 +333,12 @@ export function start(root: HTMLElement) {
     gl!.enable(gl!.BLEND);
     gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     gl!.disable(gl!.BLEND);
-    done++;
+    if (scale === 1) done++;
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
     gl!.useProgram(show);
-    gl!.uniform1f(at.n, done);
+    gl!.viewport(0, 0, W, H);
+    gl!.uniform1i(at.scale, scale);
+    gl!.uniform1f(at.n, done || 1);
     gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     root.dataset.done = `${done}/${goal()}`;
   }
@@ -294,6 +346,14 @@ export function start(root: HTMLElement) {
   const change = () => {
     state = read();
     done = 0;
+    root.dataset.done = `0/${goal()}`;
+    clearTimeout(refine);
+    preview = !real.checked;
+    refine = preview ? window.setTimeout(() => {
+      refine = 0;
+      preview = false;
+      wake();
+    }, 180) : 0;
     describe();
     wake();
   };
