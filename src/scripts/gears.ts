@@ -35,6 +35,11 @@ const angleAt = (e: PointerEvent, i: number) => {
   return Math.atan2(y, x) / (Math.PI * 2);
 };
 
+function nudge() {
+  if (isCalm()) gears.move(0.08);
+  else gears.push(0.5);
+}
+
 parts.forEach((g, i) => {
   g.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
@@ -58,12 +63,13 @@ parts.forEach((g, i) => {
   });
   const drop = (e: PointerEvent) => {
     if (!held) return;
-    const { moved, speed } = held;
+    const tap = held.moved < 0.004;
+    const { speed } = held;
     held = null;
     delete root.dataset.held;
     if (e.type === 'pointercancel') return;
-    // 押しただけの時は、歯 3 枚ぶんほど回る勢いを付ける
-    gears.push(moved < 0.004 ? 0.5 : speed);
+    if (tap) nudge();
+    else gears.push(speed);
     find('gear');
     log('歯車を回した');
   };
@@ -76,8 +82,7 @@ on('lit', (zone) => zone.contains(root) && gears.push(0.9));
 
 // 取っ手を持てない人・キーボードだけの人のための、ひと押し。動きを減らす設定では角度を直接変える
 need<HTMLButtonElement>(root, '[data-gear-push]').addEventListener('click', () => {
-  if (isCalm()) gears.move(0.08);
-  else gears.push(0.5);
+  nudge();
   find('gear');
   log('歯車を回した');
 });
