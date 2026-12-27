@@ -50,11 +50,12 @@ import realNight from '../../data/orrery-night.png';
   let visible = false;
   const active = () => !panel.hidden && visible && !document.hidden;
   let pending = false;
+  let failed = false;
   let setActive: ((visible: boolean) => void) | undefined;
 
   async function sync() {
     if (setActive) return setActive(active());
-    if (pending || !active()) return;
+    if (failed || pending || !active()) return;
     pending = true;
     try {
       const { start } = await import('../../scripts/orrery.ts');
@@ -65,6 +66,7 @@ import realNight from '../../data/orrery-night.png';
       tools.hidden = false;
       setActive(true);
     } catch {
+      failed = true;
       loading.textContent = '見本を読み込めませんでした。実画像を表示しています。';
     } finally {
       pending = false;

@@ -97,6 +97,7 @@ input[type='text'] {
   width: min(100%, 720px);
   margin: 14px auto 0;
 }
+/* 説明と見本を並べる 2 カラム表示は Orrery 付きの注目枠専用。ほかの作品を featured にしても適用しない。 */
 .work--orrery .work__body {
   grid-template-columns: 5fr 7fr;
   grid-template-rows: auto 1fr;

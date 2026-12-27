@@ -263,6 +263,11 @@ export function start(root: HTMLElement) {
 
   /** 描画の終わりを知らせる印。前の分が終わるまで次を積まないので、遅い端末でも画面が固まらない */
   let fence: WebGLSync | null = null;
+  function releaseFence() {
+    if (!fence) return;
+    gl.deleteSync(fence);
+    fence = null;
+  }
   let sent = 0;
   let preview = false;
   let refine = 0;
@@ -271,8 +276,7 @@ export function start(root: HTMLElement) {
     if (!active || real.checked) return false;
     if (fence) {
       if (gl!.clientWaitSync(fence, 0, 0) === gl!.TIMEOUT_EXPIRED) return true;
-      gl!.deleteSync(fence);
-      fence = null;
+      releaseFence();
       // 縮小表示や別タブでの待ち時間は、仕上げの描画速度に算入しない
       if (fullBatch) {
         heavy = (now - sent) / batch > 90;
@@ -366,11 +370,13 @@ export function start(root: HTMLElement) {
 
   const showReal = () => {
     root.toggleAttribute('data-real-on', real.checked);
-    label.textContent = real.checked ? 'mfr で描いた実物' : 'ブラウザーで描いた近似';
+    if (real.disabled) label.textContent = '描画が停止したため実画像を表示しています';
+    else label.textContent = real.checked || !active ? 'mfr で描いた実物' : 'ブラウザーで描いた近似';
   };
   real.addEventListener('change', () => {
     // 実物の画像はフレーム 0 なので、近似の側も条件をそろえる
     if (real.checked) {
+      releaseFence();
       frame = 0;
       controls.frame.value = '0';
       controls.shutter.value = '0';
@@ -421,12 +427,13 @@ export function start(root: HTMLElement) {
       change();
     } else {
       halt(tick);
+      releaseFence();
       clearTimeout(refine);
       refine = 0;
       fullBatch = false;
       from = null;
       delete root.dataset.live;
-      label.textContent = 'mfr で描いた実物';
+      showReal();
     }
   }
   canvas.addEventListener('webglcontextlost', () => {

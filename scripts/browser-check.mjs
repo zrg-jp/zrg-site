@@ -508,19 +508,78 @@ async function delayedOrrery(t) {
   await t.show('[data-view]');
   await t.until((n) => window.draws > n, count);
   t.ok('再展開で同じコンテキストの描画を再開する', await page.evaluate(() => window.contexts === 1));
+
+  // 描画の速さにかかわらず、GPU の完了を待っている間に停止する。
+  const canvas = page.locator('.orrery canvas');
+  await canvas.evaluate((el) => {
+    const gl = el.getContext('webgl2');
+    gl.clientWaitSync = (sync) => {
+      if (gl.isSync(sync)) window.waiting = sync;
+      return gl.TIMEOUT_EXPIRED;
+    };
+  });
+  await page.locator('#o-samples').fill('2');
+  await t.until(() => window.waiting);
+  const released = () => canvas.evaluate((el) => !el.getContext('webgl2').isSync(window.waiting));
+  await page.locator('[data-real]').check();
+  t.ok('実物に切り替えた時に待機中の同期オブジェクトを解放する', await released());
+  await page.evaluate(() => { window.waiting = null; });
+  await page.locator('[data-real]').uncheck();
+  await t.until(() => window.waiting);
+  await toggle.evaluate((b) => b.click());
+  await t.until(() => !document.querySelector('[data-orrery]').hasAttribute('data-live'));
+  t.ok('収納時に待機中の同期オブジェクトを解放する', await released());
 }
 
 async function missingOrrery(t) {
   const { page } = t;
   await page.route(orreryScript, (route) => route.abort());
   await t.home();
-  await page.locator('[data-sample=orrery]').click();
+  // 失敗がキャッシュされると再取得は発生しないので、import() の失敗を数える。
+  await page.evaluate(() => {
+    window.importErrors = 0;
+    window.addEventListener('vite:preloadError', () => window.importErrors++);
+  });
+  const toggle = page.locator('[data-sample=orrery]');
+  await toggle.click();
   await t.show('[data-view]');
   await t.until(() => document.querySelector('[data-loading]').textContent.includes('読み込めません'));
+  const message = await t.text('[data-loading]');
+  await toggle.click();
+  await toggle.click();
+  for (const selector of ['[data-view]', '#links', '[data-view]']) {
+    await t.show(selector);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  }
+  const errors = await page.evaluate(() => window.importErrors);
+  t.ok('再展開と画面への再進入で読み込みを繰り返さない', errors === 1, String(errors));
+  t.ok('読込失敗の案内を維持する', await page.locator('[data-loading]').isVisible() && await t.text('[data-loading]') === message);
   t.ok('読込失敗時は操作部を隠して実画像を残す', await page.locator('[data-tools]').isHidden() &&
     await page.locator('[data-real-day]').evaluate((i) => i.naturalWidth > 0 && getComputedStyle(i).visibility === 'visible'));
   await staticLinks(t);
   t.expect('遮断した見本スクリプトの取得失敗', /^error: Failed to load resource: net::ERR_FAILED @ \S*\/_astro\/orrery\.[\w-]+\.js$/);
+}
+
+async function lostOrrery(t) {
+  const { page } = t;
+  await t.home();
+  const toggle = page.locator('[data-sample=orrery]');
+  await toggle.click();
+  await t.show('[data-view]');
+  await page.waitForSelector('[data-orrery][data-live]');
+  await page.locator('.orrery canvas').evaluate((el) => el.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
+  await page.waitForSelector('[data-real]:disabled');
+  const stopped = () => page.locator('[data-orrery]').evaluate((root) =>
+    root.matches('[data-real-on]:not([data-live])') && root.querySelector('[data-real]').checked &&
+    getComputedStyle(root.querySelector('canvas')).opacity === '0' &&
+    getComputedStyle(root.querySelector('[data-real-day]')).visibility === 'visible' &&
+    root.querySelector('[data-label]').textContent.includes('停止'));
+  t.ok('WebGL コンテキスト喪失時は実画像と描画停止の案内を表示する', await stopped());
+  await toggle.click();
+  await toggle.click();
+  await t.show('[data-view]');
+  await page.locator('#o-samples').fill('2');
+  t.ok('再展開後も描画は停止し、スライダーでコマンドを変更できる', await stopped() && /--samples 4 /.test(await t.text('[data-command]')));
 }
 
 async function orrery(t) {
@@ -1675,6 +1734,7 @@ for (const [name, size] of Object.entries(sizes)) {
   jobs.push([`${name}-night`, { ...size, webgl: false, night: true }, night]);
 }
 jobs.push(['pc1440-delayedOrrery', sizes.pc1440, delayedOrrery]);
+jobs.push(['pc1440-lostOrrery', sizes.pc1440, lostOrrery]);
 jobs.push(['sp390-missingOrrery', { ...sizes.sp390, webgl: false }, missingOrrery]);
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
 jobs.push(['pc1440-railMeasure', { ...sizes.pc1440, calm: true, webgl: false }, railMeasure]);

@@ -50,7 +50,7 @@ date: 2026-12-23
 ---
 ```
 
-Work を増やすときは、`src/data/site.ts` の `works` に足し、実演を `src/components/bench/` に作って `src/pages/index.astro` の `benches` に、区画の色を `src/data/zones.ts` に登録します。`featured` に作品名を 1〜2 件指定すると、その順で先頭に大きく表示します。残りは `works` の順に並び、球の進む向きは表示順から決まります。
+Work を増やすときは、`src/data/site.ts` の `works` に足し、実演を `src/components/bench/` に作って `src/pages/index.astro` の `benches` に、区画の色を `src/data/zones.ts` に登録します。`featured` に作品名を 1〜2 件指定すると、その順で先頭に大きく表示します。広い画面で説明と見本を横に並べる 2 カラム表示は、天体模型（Orrery）付きの注目枠専用です。残りは `works` の順に並び、球の進む向きは表示順から決まります。
 
 ## 仕掛け
 
