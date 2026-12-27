@@ -668,14 +668,24 @@ async function ruler(t, touch) {
   // 歯車。1 つ回すと 3 つとも回る
   await t.show('#gears', 0);
   await page.waitForTimeout(500);
-  const turns = () => page.locator('[data-gear]').evaluateAll((g) => g.map((x) => Number(x.getAttribute('transform').match(/rotate\((-?[\d.]+)/)[1])));
-  const g0 = await turns();
-  // 歯の先のあたりをつかむ。隙間に当たっても回せる
-  const gear = await page.locator('[data-gear="0"] .gear__hit').evaluate((e) => {
+  const firstGear = () => page.locator('[data-gear="0"] .gear__hit').evaluate((e) => {
     const m = e.getScreenCTM();
     return { x: m.e, y: m.f, r: Number(e.getAttribute('r')) * Math.hypot(m.a, m.b) };
   });
+  if (touch) {
+    const { x, y } = await firstGear();
+    const top = await page.evaluate(() => scrollY);
+    await t.drag([{ x, y }, { x, y: y - 130 }], 200);
+    await t.until((top) => scrollY > top, top);
+    t.ok('縦スクロールでは歯車を回したことにならない', !(await t.found()).includes('gear'));
+    await t.show('#gears', 0);
+  }
+  const turns = () => page.locator('[data-gear]').evaluateAll((g) => g.map((x) => Number(x.getAttribute('transform').match(/rotate\((-?[\d.]+)/)[1])));
+  const g0 = await turns();
+  // 歯の先のあたりをつかむ。隙間に当たっても回せる
+  const gear = await firstGear();
   await t.drag(line({ x: gear.x - gear.r * 0.95, y: gear.y }, { x: gear.x, y: gear.y - gear.r * 0.6 }, 6));
+  t.ok('ドラッグで寄り道「歯車」が記録される', (await t.found()).includes('gear'));
   const g1 = await turns();
   const [a, b, d] = g1.map((v, i) => v - g0[i]);
   t.ok('歯車が歯数の比で、互い違いに回る', Math.abs(a) > 5 && Math.abs(b / a + 14 / 20) < 0.03 && Math.abs(d / a - 1) < 0.03, `${a.toFixed(0)}° ${b.toFixed(0)}° ${d.toFixed(0)}°`);

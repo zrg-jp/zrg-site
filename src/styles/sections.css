@@ -105,10 +105,10 @@ input[type='text'] {
   display: block;
   width: 100%;
   overflow: visible;
+  touch-action: pan-y;
 }
 .gears [data-gear] {
   cursor: grab;
-  touch-action: pan-y;
 }
 .gears[data-held] [data-gear] {
   cursor: grabbing;

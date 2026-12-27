@@ -56,12 +56,14 @@ parts.forEach((g, i) => {
     held.moved += Math.abs(amount);
     gears.move(amount);
   });
-  const drop = () => {
+  const drop = (e: PointerEvent) => {
     if (!held) return;
-    // 押しただけの時は、歯 3 枚ぶんほど回る勢いを付ける
-    gears.push(held.moved < 0.004 ? 0.5 : held.speed);
+    const { moved, speed } = held;
     held = null;
     delete root.dataset.held;
+    if (e.type === 'pointercancel') return;
+    // 押しただけの時は、歯 3 枚ぶんほど回る勢いを付ける
+    gears.push(moved < 0.004 ? 0.5 : speed);
     find('gear');
     log('歯車を回した');
   };
