@@ -8,7 +8,6 @@
 /* --- 色。区画（.zone）ごとの色は、いちばん下の data-zone で選ぶ --- */
 :root {
   color-scheme: light;
-  /* 3D の壁も初期化時に 4 色を読み、切替時にスタイルの再計算を待たずに済むようにする */
   --wall-day: #ffc420;
   --wall-night: #1b2a45;
   --wall-straight-day: #d3d7da;
@@ -54,8 +53,6 @@
   --radius: 6px;
   /* 行きすぎてから戻る、ばねの動き */
   --bounce: linear(0, 0.36 9%, 0.86 20%, 1.13 31%, 1.15 38%, 1.02 55%, 0.98 66%, 1);
-  /* 蛍光灯が 1 度だけまたたいて点く */
-  --flicker: linear(0, 1 14%, 0.35 28%, 1 44%, 1);
 }
 :root[data-light='night'] {
   color-scheme: dark;
@@ -225,10 +222,7 @@ code {
 }
 
 /* つかんで動かす所では、文字の選択を始めない */
-.race__stage,
 .edge,
-.ruler canvas,
-.gears > svg,
 .orrery__view,
 .phone,
 .glyphs__sheet,
@@ -497,12 +491,6 @@ html:not(.js) .pull {
 }
 /* スクリプトなしでは動かない操作部と、空の計器は隠す。本文・作品の説明・静止した見本・リンクは残す */
 html:not(.js) .header__tools,
-html:not(.js) .ruler,
-html:not(.js) .gears__note,
-html:not(.js) .report__grid,
-html:not(.js) .report h3 > span,
-html:not(.js) .report__buttons,
-html:not(.js) .report__note,
 html:not(.js) .orrery__controls,
 html:not(.js) .orrery__command,
 html:not(.js) .orrery .check,
@@ -539,7 +527,7 @@ html.js .nojs-only {
 .edge__above {
   transition-property: background-color, fill;
   transition-duration: 0.55s;
-  transition-timing-function: var(--flicker);
+  transition-timing-function: ease-out;
 }
 /* 球が届くまでは、照明が点いていない */
 .js .zone:not([data-live]) {
@@ -553,27 +541,6 @@ html.js .nojs-only {
 }
 .edge.is-held {
   cursor: ns-resize;
-}
-/* 最初の境目だけに、一度出るヒント */
-.edge__hint {
-  position: absolute;
-  z-index: 3;
-  left: var(--hx, 0);
-  top: var(--hy, 50%);
-  padding: 6px 12px;
-  border-radius: var(--radius);
-  background: #16181b;
-  color: #fff;
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.4s;
-}
-.edge__hint[data-on] {
-  opacity: 1;
 }
 .edge svg {
   position: absolute;
@@ -718,36 +685,6 @@ html.js .nojs-only {
 }
 .ball[data-out] {
   opacity: 1;
-}
-/* 山の上で、いまにも転がりそうに揺れて待つ */
-.ball.is-waiting {
-  animation: sway 1.8s ease-in-out 2;
-}
-.ball.is-waiting i {
-  animation: tilt 1.8s ease-in-out 2;
-  animation-composition: add;
-}
-@keyframes sway {
-  0%, 100% {
-    translate: 0 0;
-  }
-  25% {
-    translate: -5px 1px;
-  }
-  75% {
-    translate: 5px 1px;
-  }
-}
-@keyframes tilt {
-  0%, 100% {
-    rotate: 0rad;
-  }
-  25% {
-    rotate: -0.3rad;
-  }
-  75% {
-    rotate: 0.3rad;
-  }
 }
 .ball[data-in] {
   opacity: 0;
@@ -903,42 +840,6 @@ html:not(.js) .parts {
   width: 34px;
   height: 34px;
   pointer-events: none;
-}
-
-/* --- 開店。最初の 1 回だけ、シャッターが上がる --- */
-.opening {
-  display: none;
-}
-[data-opening] .opening {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  background:
-    repeating-linear-gradient(
-      rgb(255 255 255 / 0.34) 0 3px,
-      rgb(255 255 255 / 0.06) 9px,
-      rgb(20 28 36 / 0.05) 22px,
-      rgb(20 28 36 / 0.3) 33px,
-      rgb(20 28 36 / 0.62) 36px 38px
-    ),
-    #aab4ba;
-  pointer-events: none;
-  animation: raise 0.95s 0.35s linear(0, 0.05 9%, 0.09 15%, 0.3 32%, 0.35 39%, 0.7 62%, 0.76 68%, 1) both;
-}
-.opening svg {
-  width: min(60vw, 420px);
-  fill: none;
-  stroke: #ffc420;
-  stroke-width: 17;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-@keyframes raise {
-  to {
-    translate: 0 -101%;
-  }
 }
 
 /* --- 区画の色。.zone と、その中の文字と線をまとめて決める --- */

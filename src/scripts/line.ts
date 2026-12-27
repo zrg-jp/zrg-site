@@ -1,17 +1,19 @@
 // ADR-20261226-1609
 // ADR-20261223-1216
 // ページを貫くレールと、そこを転がる球。スクロールは奪わず、読んでいる高さへ球が追いつく。
-import { fromEnd, lengthOf, PIPE_GAP } from '../lib/chute.ts';
+import { PIPE_GAP } from '../lib/chute.ts';
 import { abovePath, EDGE_SPAN, edgePoints, pitch, toPath, type Dir, type Point } from '../lib/curve.ts';
+import { letters } from '../lib/phrase.ts';
 import { readingLine, Route, type Leg } from '../lib/route.ts';
 import { END_Y, KNOB_X, MAX_Y, MIN_Y, START_Y, WIDTH } from '../lib/track.ts';
-import { isCalm, need, recall, store } from './env.ts';
-import { bend, chute, emit, find, gears, journey, log, name, on, shape } from './garage.ts';
+import { isCalm, need, recall } from './env.ts';
+import { bend, board, emit, find, flash, gears, journey, log, on, shape } from './garage.ts';
 import { buzz, clack, pluck, relay, setRoll, stopRoll, thud } from './sound.ts';
 import { pull, run, type Spring } from './ticker.ts';
 
 interface Zone {
   el: HTMLElement;
+  bank?: HTMLElement;
   edge: HTMLElement;
   dir: Dir;
   tube: HTMLElement;
@@ -31,14 +33,11 @@ const RAIL = 6;
 const SLOW = 0.16;
 /** これより離れたら、間を飛ばす（ページ内リンクで移動した時） */
 const JUMP = 2.2;
-/** 最初の境目で待つ位置。左から 2 番目のつまみの上 */
-const WAIT = 0.24;
 
 export function setupLine() {
   const ball = need<HTMLElement>(document, '[data-ball]');
   const mark = need<HTMLElement>(ball, '[data-mark]');
   const box = document.querySelector<HTMLElement>('[data-spill]');
-  const firstTube = document.querySelector('[data-first]');
   const zones: Zone[] = [...document.querySelectorAll<HTMLElement>('[data-zone]')].map((el) => ({
     el,
     edge: need<HTMLElement>(el, '[data-edge]'),
@@ -54,6 +53,29 @@ export function setupLine() {
   }));
   if (!zones.length) return;
 
+  if (document.querySelector('[data-board]')) {
+    zones.forEach((z) => {
+      z.bank = document.createElement('span');
+      z.bank.className = 'edge__bank';
+      z.bank.setAttribute('aria-hidden', 'true');
+      z.edge.append(z.bank);
+    });
+    const sync = () => {
+      zones.forEach(({ bank }, i) => {
+        if (!bank) return;
+        bank.style.setProperty('--tilt', `${board.offset * (i % 2 ? -3 : 3)}deg`);
+        if (bank.childElementCount === board.lights) return;
+        bank.replaceChildren(...Array.from({ length: board.lights }, () => {
+          const lens = document.createElement('i');
+          lens.dataset.lens = '';
+          return lens;
+        }));
+      });
+    };
+    on('board', sync);
+    sync();
+  }
+
   let radius = 16;
   let inset = 0.03;
   let route = new Route([], 0);
@@ -62,24 +84,18 @@ export function setupLine() {
 
   let viewport = innerHeight;
   let top = scrollY;
-  let guide: HTMLElement | undefined;
-  let hintWidth = 0;
-  let right = 0;
-  let placeHint: (() => void) | undefined;
 
-  // ばねで変わるのは道の形だけ。筒の横位置や案内の幅は配置が変わった時だけ読む。
+  // ばねで変わるのは道の形だけ。筒の横位置は配置が変わった時だけ読む。
   function measure() {
     top = scrollY;
     const left = scrollX;
     viewport = innerHeight;
-    right = innerWidth;
-    hintWidth = guide?.offsetWidth ?? 0;
     radius = ball.offsetWidth / 2;
     page = document.documentElement.scrollHeight;
     for (const z of zones) {
       const b = z.edge.getBoundingClientRect();
       const t = z.tube.getBoundingClientRect();
-      z.box = { left: b.left, y: b.top + top, w: b.width, h: b.height, tubeX: t.left + left + t.width / 2 };
+      z.box = { left: b.left + left, y: b.top + top, w: b.width, h: b.height, tubeX: t.left + left + t.width / 2 };
     }
     const middle = zones[0].box.tubeX;
     inset = Math.min(middle, zones[0].box.w - middle) / zones[0].box.w;
@@ -107,6 +123,11 @@ export function setupLine() {
         const p = z.points[Math.round((KNOB_X[k] / WIDTH) * (z.points.length - 1))];
         for (const c of peg.children) c.setAttribute('d', `M${(p.x * 1000).toFixed(1)} ${(p.y * 100).toFixed(1)}h.01`);
       });
+      if (z.bank) {
+        const mid = z.points[Math.floor(z.points.length / 2)];
+        z.bank.style.left = `${mid.x * 100}%`;
+        z.bank.style.top = `${mid.y * 100}%`;
+      }
       // 球の中心は、レールの面から垂直に浮かせる
       const px = z.points.map((p) => ({ x: p.x * w, y: p.y * h + y }));
       const path = px.map((p, k) => {
@@ -140,15 +161,8 @@ export function setupLine() {
         kind: 'drop',
         points: [end, { x: end.x + (mouth.x - end.x) * 0.6, y: end.y + 4 }, { x: mouth.x, y: end.y + 24 }, mouth],
       });
-    placeHint?.();
     route = new Route(legs, viewport * SLOW, page - 2);
     for (const z of zones) z.painted = -1;
-    if (inChute) {
-      // 落ちている途中で大きさが変わっても、筒の出口は新しいレールの始まりにある
-      jumpTo(route.from);
-      at = route.at(q);
-      show();
-    }
     run(step);
   }
 
@@ -162,27 +176,11 @@ export function setupLine() {
   };
   let angle = 0;
   let at: Point & { leg: number; t: number } = { x: 0, y: 0, leg: 0, t: 0 };
-  let released = !firstTube;
-  /** 筒から落ちてくる途中や、つついて跳ねた時の、レールからの高さ */
   let air = 0;
   let airSpeed = 0;
-  /** ゴールの筒を通っている間。air は、筒の出口までの道のりになる */
-  let inChute = false;
-  /** 落下も跳ねもやめて、レールの上に置く */
-  const settle = () => {
-    inChute = false;
-    air = airSpeed = 0;
-  };
-  /** 筒の中心線を落ちて、出口の手前からレールに載る位置へ寄る道 */
-  const chuteWay = () => [...chute.points, { x: at.x, y: at.y }];
   let arrived = false;
 
-  /** 読み始める前は、最初の境目の山の上で待つ。画面の下端に見えて、いまにも転がりそうに揺れる */
-  const waiting = () => (firstTube ? route.from + (route.spans[0].to - route.from) * WAIT : route.from);
-  const target = () => {
-    if (firstTube && air > radius) return Math.max(q, route.from);
-    return Math.min(Math.max(readingLine(top, viewport, page), waiting()), route.to);
-  };
+  const target = () => Math.min(Math.max(readingLine(top, viewport, page), route.from), route.to);
 
   function light(i: number, quiet: boolean) {
     const z = zones[i];
@@ -215,18 +213,18 @@ export function setupLine() {
   }
 
   function show() {
-    const p = inChute ? fromEnd(chuteWay(), air) : { x: at.x, y: at.y - Math.max(air, 0) };
+    const p = { x: at.x, y: at.y - Math.max(air, 0) };
     ball.style.transform = `translate3d(${(p.x - radius).toFixed(1)}px, ${(p.y - radius).toFixed(1)}px, 0)`;
     mark.style.rotate = `${angle.toFixed(3)}rad`;
   }
 
   function step(dt: number): boolean {
     const goal = target();
-    if (q < 0) jumpTo(firstTube && top < 40 ? route.from : goal);
+    if (q < 0) jumpTo(goal);
     if (isCalm()) {
       // 動かさずに、いま読んでいる区画の入口へ置く
-      settle();
-      q = goal;
+      air = airSpeed = 0;
+      jumpTo(goal);
       const own = Math.max(0, route.spans.findLastIndex((s) => s.kind === 'edge' && s.from <= goal));
       at = { ...route.at(route.spans[own].to - 0.01), leg: own, t: 1 };
       paint(own + 1);
@@ -247,14 +245,10 @@ export function setupLine() {
     if (!jumped) angle += (onEdge ? dx : dx + dy * 0.35) / radius;
 
     if (air > 0 || airSpeed) {
-      // 筒の下りでは、傾きのぶんだけ加速する
-      const steep = inChute ? fromEnd(chuteWay(), air).dy : 1;
-      airSpeed -= 3000 * steep * dt;
+      airSpeed -= 3000 * dt;
       air += airSpeed * dt;
-      if (inChute) angle -= (airSpeed * dt * (1 - 0.65 * steep)) / radius;
       if (air <= 0) {
         air = 0;
-        inChute = false;
         airSpeed = airSpeed < -260 ? -airSpeed * 0.34 : 0;
         clack(airSpeed ? 0.35 : 0.12, 1400);
       }
@@ -263,6 +257,9 @@ export function setupLine() {
     for (let i = 0; i < zones.length; i++) {
       const own = i * 2;
       const passed = at.leg > own || (at.leg === own && at.t > 0.97);
+      // 区画の照明は初回だけ。レンズは再訪時も、自分の区画を渡った時だけ応答する。
+      const bank = zones[i].bank;
+      if (bank && passed && at.leg <= own + 1 && !jumped && before.leg === own && before.t <= 0.97 && top > 0) flash(bank);
       if (passed) light(i, jumped || i * 2 < at.leg - 1);
       if (at.leg !== own || before.leg !== own || jumped) continue;
       KNOB_X.forEach((x, k) => {
@@ -270,9 +267,7 @@ export function setupLine() {
         if (before.t < t !== at.t < t) hitPeg(zones[i], k);
       });
     }
-    // 球が出てくる前のレールは、まだどこも塗られていない
-    paint(released ? at.leg : -1);
-    ball.classList.toggle('is-waiting', !!firstTube && released && air === 0 && top < 40 && Math.abs(q - waiting()) < 1);
+    paint(at.leg);
     show();
 
     const px = Math.hypot(dx, dy) / Math.max(dt, 0.001);
@@ -314,40 +309,12 @@ export function setupLine() {
     zoneName = label;
   }
 
-  /** 最初のレールへ球を出す。ゴールした時は筒の口から、先にスクロールした時は筒のまっすぐな所から落とす */
-  function release(scrolled = false) {
-    if (released && ball.hasAttribute('data-out')) return;
-    released = true;
-    ball.dataset.out = '';
-    if (!isCalm() && chute.points.length && q <= waiting() + 1) {
-      jumpTo(route.from);
-      at = route.at(q);
-      inChute = true;
-      air = lengthOf(chuteWay().slice(scrolled ? chute.fall : 0));
-      airSpeed = scrolled ? -300 : -520;
-      // 前にいた所が一瞬見えないよう、すぐに置き直す
-      show();
-    }
-    run(step);
-  }
-  on('goal', () => release());
-  on('start', () => {
-    // ページの上で転がし直した時は、出発台の球とページの球が 2 つ見えないようにする
-    if (q > waiting() + 1 || !firstTube) return;
-    ball.removeAttribute('data-out');
-    released = false;
-    settle();
-  });
-  // 筒とページのレールは別々に測り直すので、筒が動いた時にも球を中へ置き直す
-  on('pipe', () => inChute && show());
-
   addEventListener(
     'scroll',
     () => {
       const last = top;
       top = scrollY;
       gears.push(Math.max(-0.12, Math.min(0.12, (top - last) / 2600)));
-      if (!ball.hasAttribute('data-out')) release(true);
       run(step);
     },
     { passive: true },
@@ -361,19 +328,15 @@ export function setupLine() {
     run(step);
   });
 
-  const showMark = () => (mark.textContent = name.mark);
-  on('name', showMark);
-  showMark();
-
   // --- 境目のつまみ。どこのつまみを動かしても、全部のレールが一緒に曲がる ---
   for (const z of zones) {
     const nearest = (e: PointerEvent | MouseEvent, reach: number) => {
-      const b = z.edge.getBoundingClientRect();
+      const b = z.box;
       let best = -1;
       let near = reach;
       KNOB_X.forEach((x, k) => {
         const p = z.points[Math.round((x / WIDTH) * (z.points.length - 1))];
-        const d = Math.hypot(b.left + p.x * b.width - e.clientX, b.top + p.y * b.height - e.clientY);
+        const d = Math.hypot(b.left + p.x * b.w - e.pageX, b.y + p.y * b.h - e.pageY);
         if (d < near) {
           near = d;
           best = k;
@@ -439,68 +402,17 @@ export function setupLine() {
     });
   }
 
-  // --- 最初の境目のヒント。赤丸はタップで曲がることを、一度だけ知らせる ---
-  if (!recall('hint-edge')) {
-    const first = zones[0];
-    const hint = document.createElement('p');
-    guide = hint;
-    hint.className = 'edge__hint';
-    hint.setAttribute('aria-hidden', 'true');
-    hint.textContent = 'ここの赤丸でも曲げられます';
-    first.edge.append(hint);
-    const dismiss = () => {
-      hint.remove();
-      store('hint-edge', '1');
-      io.disconnect();
-      sizes.unobserve(hint);
-      guide = undefined;
-      placeHint = undefined;
-    };
-    /** つまみの赤丸（半径 13px、触れている間 18px）と重ならない位置。丸の最下点の下に置く */
-    placeHint = () => {
-      const b = first.box;
-      const w = hintWidth;
-      const pegs = KNOB_X.map((x) => {
-        const p = first.points[Math.round((x / WIDTH) * (first.points.length - 1))];
-        return { x: p.x * b.w, y: p.y * b.h };
-      });
-      // 2 番目のつまみの下を基本に、画面からはみ出さないよう左右を収める
-      const left = Math.min(Math.max(pegs[1].x - w / 2, 8 - b.left), right - 8 - w - b.left);
-      let top = pegs[1].y + 28;
-      for (const p of pegs) if (p.x > left - 18 && p.x < left + w + 18) top = Math.max(top, p.y + 18 + 8);
-      hint.style.setProperty('--hx', `${left.toFixed(1)}px`);
-      hint.style.setProperty('--hy', `${top.toFixed(1)}px`);
-    };
-    // 案内の全体が画面に入ってから 8 秒だけ見せる。画面の外にいる間は数えない
-    let remain = 8000;
-    let started = 0;
-    let timer = 0;
-    const io = new IntersectionObserver(
-      (entries) => {
-        const e = entries[entries.length - 1];
-        if (e.isIntersecting && e.intersectionRatio >= 0.98) {
-          hint.dataset.on = '';
-          if (!timer) {
-            started = performance.now();
-            timer = window.setTimeout(dismiss, remain);
-          }
-        } else if (timer) {
-          clearTimeout(timer);
-          timer = 0;
-          remain -= performance.now() - started;
-        }
-      },
-      { threshold: [0, 0.98] },
-    );
-    io.observe(hint);
-    first.edge.addEventListener('pointerdown', dismiss, { once: true });
-  }
-
   // --- 起動 ---
   // 主役の壁は、はじめから明るい
   zones[0].edge.setAttribute('data-above-live', '');
   if (isCalm()) zones.forEach((_, i) => light(i, true));
-  if (!firstTube) ball.dataset.out = '';
+  matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => {
+    if (isCalm()) zones.forEach((_, i) => light(i, true));
+    run(step);
+  });
+  const words = recall('words');
+  if (words) mark.textContent = letters(words)[0] ?? 'Z';
+  ball.dataset.out = '';
   on('soft', redraw);
   addEventListener('resize', measure);
   const sizes = new ResizeObserver(measure);
@@ -510,9 +422,6 @@ export function setupLine() {
     sizes.observe(z.el);
     sizes.observe(z.edge);
   }
-  if (guide) sizes.observe(guide);
   if (box) sizes.observe(box);
   measure();
-  // 途中から開いた時は、そこまでの照明を先に点けておく
-  if (top > 40) release(true);
 }

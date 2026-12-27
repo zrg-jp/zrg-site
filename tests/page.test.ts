@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { beside, chutePath, fromEnd, lengthOf } from '../src/lib/chute.ts';
 import { bow, edgePoints, knobsFromText, pitch, sag, trackFromText } from '../src/lib/curve.ts';
 import { detours } from '../src/lib/detours.ts';
-import { TRAIN } from '../src/lib/gears.ts';
+import { pulseGate } from '../src/lib/pulse.ts';
 import { phrases } from '../src/lib/phrase.ts';
 import { readingLine, Route, type Leg } from '../src/lib/route.ts';
 import { MAX_Y, MIN_Y, presets, simulate, straightTrack, trackFromKnobs } from '../src/lib/track.ts';
@@ -132,35 +132,20 @@ test('読んでいる高さは、先頭で画面の中ほど、終わりでペ�
   }
 });
 
-test('歯車の歯と谷が、噛み合う所でちょうど向かい合う', () => {
-  for (let i = 1; i < TRAIN.length; i++) {
-    const a = TRAIN[i - 1];
-    const b = TRAIN[i];
-    assert.ok(Math.abs(Math.hypot(b.x - a.x, b.y - a.y) - a.radius - b.radius) < 0.5);
-    for (const turn of [0, 0.1, 0.37]) {
-      const toward = Math.atan2(b.y - a.y, b.x - a.x) / (Math.PI * 2);
-      const toothA = (toward - a.phase / 360 - turn * a.ratio) * a.teeth;
-      const toothB = (toward + 0.5 - b.phase / 360 - turn * b.ratio) * b.teeth;
-      const sum = (((toothA + toothB - 0.5) % 1) + 1) % 1;
-      assert.ok(Math.min(sum, 1 - sum) < 1e-6, `${i} ${turn} ${sum}`);
-    }
-  }
-});
-
 test('見出しは、助詞や読点の前では折り返さない', () => {
   assert.deepEqual(phrases('遠回りのレールが、先に着く'), ['遠回りの', 'レールが、', '先に', '着く']);
   assert.deepEqual(phrases('metal-frame-renderer'), ['metal-', 'frame-', 'renderer']);
-  for (const text of ['このサイトの仕掛けと、つくり', '寄り道から', '作業日報', 'Work'])
+  for (const text of ['このサイトの仕掛けと、つくり', '寄り道から', 'ばね看板', 'Work'])
     assert.equal(phrases(text).join(''), text);
 });
 
-test('寄り道の id が重ならず、行き先がトップページにある', () => {
+test('寄り道の id が重ならず、行き先が残っている', () => {
   assert.equal(new Set(detours.map((d) => d.id)).size, detours.length);
-  const source = ['pages/index.astro', 'components/Race.astro', 'components/Gears.astro', 'components/Ruler.astro', 'components/Report.astro', 'data/site.ts']
+  const source = ['pages/index.astro', 'components/Board.astro', 'components/Footer.astro', 'data/site.ts']
     .map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'))
     .join('\n');
   for (const d of detours) {
-    const id = d.where.replace('/#', '').replace(/^work-/, '');
+    const id = d.where.split('#')[1].replace(/^work-/, '');
     assert.ok(source.includes(`id="${id}"`) || source.includes(`name: '${id}'`), d.where);
   }
 });
@@ -215,13 +200,11 @@ test('シャッターのスプレーは、描画の予約を 1 か所だけで�
 
 test('JS 無効時に動かない操作部は、html:not(.js) で隠す', () => {
   const css = readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8');
-  for (const sel of ['.header__tools', '.ruler', '.report__buttons', '.btw__asks', '.glyphs__chars', '[data-derby-go]', '.orrery__controls'])
+  for (const sel of ['.header__tools', '.btw__asks', '.glyphs__chars', '[data-derby-go]', '.orrery__controls'])
     assert.ok(css.includes(`html:not(.js) ${sel}`), sel);
-});
-
-test('夜の 3D のつまみには、光に左右されない輪がある', () => {
-  const script = readFileSync(new URL('../src/scripts/race/three-view.ts', import.meta.url), 'utf8');
-  assert.ok(/haloMaterial = new MeshBasicMaterial/.test(script) && /head\.add\(halo\)/.test(script));
+  const board = readFileSync(new URL('../src/styles/board.css', import.meta.url), 'utf8');
+  for (const sel of ['.board__keys', '.board__controls', '.board__strip'])
+    assert.ok(board.includes(`html:not(.js) ${sel}`), sel);
 });
 
 test('部品箱の通知は画面に重ねず、読み上げにだけ出し、押す所に重なる間はしまう', () => {
@@ -256,7 +239,7 @@ test('記録の保存に失敗したら呼び出し元へ返し、未保存の�
   assert.equal([...garage.matchAll(/store\('found'/g)].length, 1);
 });
 
-test('日報を消す・別のタブで変わった時は、達成の通知・新着の点・箱の表示条件も戻す', () => {
+test('別のタブで記録が変わった時は、達成の通知・新着の点・箱の表示条件も戻す', () => {
   const box = readFileSync(new URL('../src/scripts/box.ts', import.meta.url), 'utf8');
   const phone = readFileSync(new URL('../src/scripts/phone.ts', import.meta.url), 'utf8');
   assert.ok(/zrg:refill[\s\S]*delete toast\.dataset\.on[\s\S]*peek\(\)/.test(box));
@@ -270,16 +253,6 @@ test('JS 無効時、空の進捗・操作前提の案内・非表示先への�
   assert.ok(/class="btw__job js-only"/.test(read('components/bench/Btw.astro')));
   assert.ok(/class="js-only">左上を押すと/.test(read('components/bench/Phone.astro')));
   assert.ok(/class="js-only">境目を左右に動かすと/.test(read('components/bench/Glyphs.astro')));
-  assert.ok(/class="js-only"><br \/>赤いつまみを上下に/.test(read('components/Race.astro')));
-  // スクリプトなしでは隠れる折れ尺への日報のリンクは、文だけにする
-  assert.ok(detours.find((d) => d.id === 'ruler') && 'needsScript' in detours.find((d) => d.id === 'ruler')!);
-  assert.ok(read('components/Report.astro').includes('nojs-only') && read('styles/global.css').includes('html.js .nojs-only'));
-});
-
-test('最初の境目の案内は、全体が見えてから 8 秒数え、赤丸の最下点の下に置く', () => {
-  const line = readFileSync(new URL('../src/scripts/line.ts', import.meta.url), 'utf8');
-  assert.ok(line.includes('io.observe(hint)') && /intersectionRatio >= 0\.98/.test(line) && line.includes('remain'));
-  assert.ok(/for \(const p of pegs\) if \(p\.x > left - 18/.test(line));
 });
 
 test('ADR-20261223-2232: 日本語文言の文体・句点・表記が役割ごとに統一されている', async () => {
@@ -308,11 +281,6 @@ test('ADR-20261223-2232: 日本語文言の文体・句点・表記が役割ご�
         assert.ok(/(?:ます|です|ません)$/.test(trimmed) && !trimmed.includes('。'), `${f}: 単文 noscript は敬体・句点なしにする「${trimmed}」`);
       }
     }
-  }
-
-  const race = readFileSync(new URL('../src/components/Race.astro', import.meta.url), 'utf8');
-  for (const [, hint] of race.matchAll(/hint:\s*'([^']+)'/g)) {
-    assert.ok(/(?:ます|です)$/.test(hint) && !hint.includes('。'), `Race.astro: 単文の道具ヒントは敬体・句点なしにする「${hint}」`);
   }
 
   for (const w of works) {
@@ -360,12 +328,18 @@ test('筒の壁は中心線から同じだけ離れ、道のりを戻ると口�
   assert.deepEqual([end.x, end.y, end.dx, end.dy], [500, 600, 0, 1]);
 });
 
-test('待機中の球とつまみの矢印は数回動いた後に止まる', () => {
-  for (const [file, names] of [['global', ['sway', 'tilt']], ['race', ['nudge-up', 'nudge-down']]] as const) {
-    const css = readFileSync(new URL(`../src/styles/${file}.css`, import.meta.url), 'utf8');
-    for (const name of names) {
-      const animation = css.match(new RegExp(`animation: ${name} ([^;]+);`))?.[1];
-      assert.ok(animation && !animation.includes('infinite'), name);
-    }
-  }
+test('看板と区画が交互に要求しても 500 ms 以内は再点灯せず、待ち行列を作らない', () => {
+  const accept = pulseGate();
+  assert.deepEqual([0, 0, 100, 499.99, 500, 999, 1000].map(accept), [true, false, false, false, true, false, true]);
+});
+
+test('トップの看板は無音のボタンと横向きレンジ。旧区画・誘導は置かない', () => {
+  const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  assert.doesNotMatch(read('pages/index.astro'), /Race|Report|Gears|Ruler|about/);
+  assert.doesNotMatch(read('layouts/Base.astro'), /race\.css/);
+  assert.doesNotMatch(read('scripts/line.ts'), /edge__hint|firstTube/);
+  const board = read('components/Board.astro');
+  assert.match(board, /<h1[^>]*>{site.name}/);
+  assert.match(board, /<button type="button" data-key/);
+  assert.equal(board.match(/type="range"/g)?.length, 2);
 });

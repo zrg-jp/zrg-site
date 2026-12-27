@@ -34,8 +34,8 @@ PR と `main` への push で、型・テスト・ビルド・`cf build` を Git
 | サイト名、説明、GitHub と X のリンク、Work の一覧 | `src/data/site.ts` |
 | 記事 | `src/content/notes/` に `.md` か `.mdx` を置く |
 | 色（昼、夜、まっすぐな時）、文字、レールと球 | `src/styles/global.css`。区画の色は先頭の `--c-*` |
-| 各部の見た目 | `src/styles/race.css`（レース）、`sections.css`（トップの各区画）、`pages.css`（記事と 404） |
-| 寄り道の一覧（部品箱と作業日報） | `src/lib/detours.ts` |
+| 各部の見た目 | `src/styles/board.css`（看板）、`sections.css`（トップの各区画）、`pages.css`（記事と 404） |
+| 寄り道の一覧（記事の部品箱と横からの質問） | `src/lib/detours.ts` |
 | セキュリティヘッダー | `public/_headers` |
 | 配信の設定 | `cloudflare.config.ts` |
 | CI とプレビュー | `.github/workflows/ci.yml`、`docs/ci-preview.md` |
@@ -54,28 +54,20 @@ Work を増やすときは、`src/data/site.ts` の `works` に足し、実演�
 
 ## 仕掛け
 
-主役のレールの形、折れ尺の言葉、見つけた寄り道、歯車の回転、昼夜を `src/scripts/garage.ts` に集めています。仕掛けは互いを直接呼ばず、ここの状態を変え、ここの知らせを聞きます（[ADR-20261223-1216](docs/adr/20261223-1216-page-follows-the-rail.md)）。
+トップの看板は無音です。Z・R・G を弾くと根元のレンズが光ります。灯りは 1・2・4・8 灯、ずれは中央が 0 です。ページを下る球が区画に届くと、同じ数のレンズが応答します。点灯は全区画を合わせて 500 ms に 1 回までです（[ADR-20261227-1307](docs/adr/20261227-1307-spring-sign.md)）。
 
-| 仕掛け | 本体 | 変えるもの、聞くもの |
-|---|---|---|
-| 寄り道レースの計算 | `src/lib/track.ts` | なし（純粋な計算） |
-| 寄り道レースの描画（3D と図）、壁の道具 | `src/scripts/race/` | 形を変える。鐘で衝撃を送る |
-| ゴールの鐘から最初のレールまでの筒 | `src/scripts/race/pipe.ts`、`src/lib/chute.ts` | 鐘の位置と操作パネルの高さから形を決め、球の道として渡す |
-| 区画の境目、球の道、照明 | `src/scripts/line.ts`、`src/lib/curve.ts`、`src/lib/route.ts` | 形を変える、聞く。球が届いたことを知らせる |
-| 見出しの文字 | `src/scripts/letters.ts` | 形、衝撃、照明を聞く |
-| 折れ尺 | `src/scripts/ruler.ts` | 言葉を変える。測る時に形を聞く |
-| 歯車 | `src/scripts/gears.ts`、`src/lib/gears.ts` | 回転を変える、聞く |
-| 天体模型 | `src/scripts/orrery.ts` | 回転、形（輪の傾き）、昼夜を聞く |
-| スマホ、横からの質問、字形 | `src/scripts/phone.ts`、`btw.ts`、`glyphs.ts` | 寄り道と記録を聞く |
-| 部品箱と、ぶちまける球 | `src/scripts/box.ts`、`balls.ts` | 寄り道を聞く |
-| 作業日報 | `src/scripts/report.ts` | すべて聞く |
-| シャッターとスプレー | `src/scripts/shutter.ts` | 昼夜を変える。言葉を聞く |
-| 記事の読み進み、記事の中のレース、404 | `src/scripts/reader.ts`、`derby.ts`、`lost.ts` | 寄り道を知らせる |
-| 音（すべてその場で合成） | `src/scripts/sound.ts` | つまみの高さが音の高さになる |
+| 仕掛け | 本体 |
+|---|---|
+| 看板、文字とつまみ | `src/components/Board.astro`、`src/scripts/letters.ts` |
+| 共通の状態、点灯の間隔 | `src/scripts/garage.ts`、`src/lib/pulse.ts` |
+| 区画の境目、球の道、照明 | `src/scripts/line.ts`、`src/lib/curve.ts`、`src/lib/route.ts` |
+| 天体模型 | `src/scripts/orrery.ts` |
+| スマホ、横からの質問、字形 | `src/scripts/phone.ts`、`btw.ts`、`glyphs.ts` |
+| シャッターとスプレー | `src/scripts/shutter.ts` |
+| 記事の読み進み、記事の中のレース、404 | `src/scripts/reader.ts`、`derby.ts`、`lost.ts`、`src/lib/track.ts` |
+| トップ以外の部品箱と音 | `src/scripts/box.ts`、`balls.ts`、`sound.ts` |
 
-動きは `src/scripts/ticker.ts` の 1 本のタイマーで進め、動くものがなければ止まります。
-
-動きを減らす設定では、自動では球を転がさず、形を変えた時は 0.1 秒ごとの位置を 1 枚で見せ、照明ははじめから全部点けます（その旨は操作パネルに出ます）。「転がす」を押した 1 回だけは球が転がります。WebGL が使えない環境では、レースを SVG で、天体模型を実物の画像で表示します。スクリプトが動かない環境でも、文章とリンクはすべて読めます。
+動きを減らす設定では、看板は反動・点灯の代わりに輪郭で応答し、球は区画ごとに置きます。WebGL が使えない環境では天体模型の実画像を表示します。スクリプトが動かない環境でも、作品・記事・リンクは読めます。
 
 ## 確かめる
 

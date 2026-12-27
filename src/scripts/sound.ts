@@ -5,7 +5,7 @@ let ctx: AudioContext | null = null;
 let out: GainNode;
 let room: GainNode;
 let noise: AudioBuffer;
-let on = recall('sound') === 'on';
+let on = !document.body.classList.contains('home') && recall('sound') === 'on';
 
 /** ガレージの響き。壁の近い部屋を、短く減っていく雑音で表す */
 function reverb(c: AudioContext): ConvolverNode {

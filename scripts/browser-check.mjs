@@ -61,7 +61,7 @@ async function session(name, { width, height, touch = false, calm = false, night
     shot: (label) => page.screenshot({ path: `${SHOTS}/${name}-${label}.png` }),
     async home() {
       await page.goto(BASE);
-      await page.waitForSelector(`[data-race][data-ready="${webgl ? '3d' : 'svg'}"]`, { timeout: 25000 });
+      await page.waitForSelector('[data-board][data-ready]');
     },
     async show(selector, gap = 12) {
       const el = page.locator(selector).first();
@@ -182,519 +182,65 @@ const line = (from, to, steps = 6) =>
   }));
 const middle = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
 
-/** 判定文が変わるまで待つ */
-const settled = (page) =>
-  page.waitForFunction(() => /着きました|遅れました|足りなく|同じ速さ/.test(document.querySelector('[data-verdict]').textContent), null, {
-    timeout: 25000,
-  });
-const railPath = (page) => page.locator('#about .edge [data-rail]').first().getAttribute('d');
-
-/** 主役のレースと、ページ全体への波及 */
-async function race(t) {
+async function sign(t, touch) {
   const { page } = t;
-  await t.home();
-  await settled(page);
-  t.ok('最初に自動で転がり、ジグザグが先に着く', /0\.17 秒早く/.test(await t.text('[data-verdict]')));
-  t.ok('副文に「ページごと曲がります」が残り、結果欄は勝敗だけを出す', /ページごと曲がります/.test(await t.text('.race__head p')) && !/ページごと曲がる/.test(await t.text('[data-verdict]')));
-  t.ok('部品箱は、まだ出ていない', !(await page.locator('[data-parts]').isVisible()));
-  await t.until(() => 'out' in document.querySelector('[data-ball]').dataset);
-  await page.waitForTimeout(1600);
-  t.ok('ゴールした球が、ページのレールへ出てくる', true);
-  await t.shot('race');
-  await t.noOverflow('レース');
-
-  const before = await railPath(page);
-  await page.locator('label:has(input[value="straight"])').click();
-  t.ok('まっすぐにすると、ページの状態も変わる', (await page.evaluate(() => document.documentElement.dataset.shape)) === 'straight');
-  await t.until(() => /まっすぐも/.test(document.querySelector('#hero-title').getAttribute('aria-label')));
-  await settled(page);
-  t.ok('直線どうしは同じ速さ', /同じ速さ/.test(await t.text('[data-verdict]')));
-  await t.until(() => {
-    const y = document.querySelector('#about .edge [data-rail]').getAttribute('d').match(/ (-?[\d.]+)/g).map(Number);
-    // 直線なら、どの 2 点の間も同じだけ下がる
-    const step = y.slice(1).map((v, i) => v - y[i]);
-    return Math.max(...step) - Math.min(...step) < 0.12;
+  await page.addInitScript(() => {
+    localStorage.setItem('zrg:sound', 'on');
+    window.AudioContext = class { constructor() { throw Error("LP must stay silent"); } };
   });
-  t.ok('区画の境目もまっすぐになる', true);
-  await page.waitForTimeout(500);
-  await t.shot('straight');
-  t.ok('寄り道「まっすぐ」が記録され、部品箱が出てくる', (await t.found()).includes('straight') && (await page.locator('[data-parts]').isVisible()));
-
-  // つまみを下へ引く
-  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
-  await page.waitForTimeout(400);
-  const knob = page.locator('[data-knob]').nth(1);
-  const from = middle(await knob.boundingBox());
-  const was = Number(await knob.getAttribute('aria-valuenow'));
-  const scrolled = await page.evaluate(() => scrollY);
-  // 画面の大きさで 1 cm あたりの px が変わるので、2 つのつまみの間隔から換算し、直線より確実に早くなる 92 cm まで引き下げる
-  // （70 cm 付近は直線との差が 0.005 秒未満で「同じ速さ」になる）
-  const far = page.locator('[data-knob]').nth(3);
-  const pxPerCm = (middle(await far.boundingBox()).y - from.y) / (was - Number(await far.getAttribute('aria-valuenow')));
-  await t.drag(line(from, { x: from.x, y: from.y + Math.round((was - 92) * pxPerCm) }));
-  const now = Number(await knob.getAttribute('aria-valuenow'));
-  t.ok('つまみを引くとレールが下がる', now < was - 10, `${was}cm → ${now}cm`);
-  t.ok('つまみの操作中にページが動かない', (await page.evaluate(() => scrollY)) === scrolled);
-  await t.until(() => /着きました/.test(document.querySelector('[data-verdict]').textContent), null, 25000);
-  t.ok('曲げたレールが直線に勝つ', /早く着きました/.test(await t.text('[data-verdict]')));
-  t.ok('自己ベストが出る', /自己ベスト \d\.\d{3} 秒/.test(await t.text('[data-best]')));
-  t.ok('見出しが元の文に戻る', (await page.locator('#hero-title').getAttribute('aria-label')) === '寄り道からおもしろいものを');
-  t.ok('ページの境目も、新しい形に曲がる', (await railPath(page)) !== before);
-}
-
-async function raceBest(t) {
-  const { page } = t;
   await t.home();
-  const other = await page.context().newPage();
-  await other.goto(BASE);
-  await other.waitForSelector('[data-race][data-ready="svg"]');
-  const stored = () => page.evaluate(() => localStorage.getItem('zrg:best'));
-  await other.locator('label:has(input[value="cycloid"])').click();
-  await other.locator('[data-knob]').first().press('ArrowUp');
-  await other.waitForSelector('[data-best]:not(:empty)');
-  const best = await stored();
-  t.ok('最速の曲線を調整した記録が残る', Number(best) > 0, best);
-
-  await page.locator('label:has(input[value="straight"])').click();
-  await page.locator('[data-knob]').first().press('ArrowUp');
-  await t.until(() => document.querySelector('[data-verdict]').textContent.includes('遅れました'));
-  const shown = await t.text('[data-best]');
-  await page.reload();
-  await page.waitForSelector('[data-best]:not(:empty)');
-  const after = await stored();
-  t.ok('遅い記録で別タブの自己ベストを上書きしない', after === best, after);
-  t.ok('ゴール時に別タブの自己ベストを表示する', shown === (await other.textContent('[data-best]')), shown);
-  t.ok('再読み込み後も同じ記録を表示する', shown === (await t.text('[data-best]')));
-  await other.close();
-}
-
-async function raceKeys(t) {
-  const { page } = t;
-  await t.home();
-  const knob = page.locator('[data-knob]').nth(1);
-  await knob.focus();
-  await page.keyboard.press('End');
-  t.ok('End キーで最も高くなる', (await knob.getAttribute('aria-valuenow')) === '150');
-  await settled(page);
-  t.ok('高い山は越えられない', /足りなく/.test(await t.text('[data-verdict]')));
-  t.ok('時計が「届かず」になる', (await t.text('[data-clock="mine"]')) === '届かず');
-  const hit3d = await headHits(page);
-  t.ok('3D 表示でも、右端が上限のつまみは見出し・副文に掛からず、文字は模型の領域の上にある', hit3d.knobs.length === 0 && hit3d.textBottom <= hit3d.stageTop + 1, JSON.stringify(hit3d));
-  // 部品数の札（箱の上へはみ出す部分を含む）が、失速の理由文の文字に掛からない（箱が引っ込んでいれば掛からない）
-  await page.waitForTimeout(700);
-  const clash = await page.evaluate(() => {
-    const parts = document.querySelector('[data-parts]');
-    const tag = parts.querySelector('.parts__count').getBoundingClientRect();
-    const hidden = getComputedStyle(parts).visibility === 'hidden';
-    const text = document.querySelector('[data-verdict]');
-    const range = document.createRange();
-    range.selectNodeContents(text);
-    const hit = [...range.getClientRects()].some((r) => r.width && tag.right > r.left && tag.left < r.right && tag.bottom > r.top && tag.top < r.bottom);
-    return { hidden, hit, text: text.textContent.slice(0, 20) };
+  t.ok('看板がサイト名を掲げる', (await t.text('h1')) === 'Zigzag Runtime Garage');
+  t.ok('旧ヒーロー、日報、箱、音の操作を出さない', !await page.locator('[data-race], [data-first], [data-verdict], #about, #ruler, #gears, #log, [data-parts], [data-spill], [data-sound], .edge__hint, a[href="/#about"]').count());
+  const sizes = await page.locator('#sign button, #sign input').evaluateAll((els) => els.map((el) => [el.offsetWidth, el.offsetHeight]));
+  t.ok('文字と操作部は 44px 四方以上', sizes.length === 5 && sizes.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify(sizes));
+  await t.shot('board');
+  await page.evaluate(() => {
+    window.flashes = [];
+    new MutationObserver((records) => {
+      for (const r of records) if (r.oldValue === null) flashes.push([r.target.closest("[id]").id, performance.now()]);
+    }).observe(document.body, { subtree: true, attributeOldValue: true, attributeFilter: ['data-flash'] });
   });
-  t.ok('失速の理由文の文字に、部品数の札が掛からない', clash.hidden || !clash.hit, JSON.stringify(clash));
-  await t.shot('race-stuck');
-
-  // 左の 2 つが山を越えられない形では、「締める」は何も動かさず、複数箇所の調整が要ると伝える
-  const knobs = () => page.locator('[data-knob]').evaluateAll((k) => k.map((x) => x.getAttribute('aria-valuenow')).join());
-  await page.locator('[data-knob]').nth(0).focus();
-  await page.keyboard.press('End');
-  await settled(page);
-  const stuckKnobs = await knobs();
-  t.ok('左の 2 つを 150 cm にすると、どちらも End の高さ', stuckKnobs.startsWith('150,150'), stuckKnobs);
-  await page.locator('[data-tool="driver"]').click();
-  await t.until(() => /複数のつまみ|秒縮みました|これがいちばん速い|ゴールに届くように/.test(document.querySelector('[data-verdict]').textContent));
-  const driverSays = await t.text('[data-verdict]');
-  t.ok('全候補が届かない時は、複数箇所の調整が必要と案内する', /複数のつまみを調整する必要があります/.test(driverSays), driverSays);
-  t.ok('その時、つまみは動かず、NaN も出ない', (await knobs()) === stuckKnobs && !/NaN|0 cm/.test(driverSays));
-  await settled(page);
-  t.ok('そのあとのレースも「届かず」のまま', (await t.text('[data-clock="mine"]')) === '届かず' && (await knobs()) === stuckKnobs);
-
-  await page.locator('[data-slow]').check();
-  await page.locator('label:has(input[value="cycloid"])').click();
-  const start = Date.now();
-  await t.until(() => /着きました/.test(document.querySelector('[data-verdict]').textContent), null, 25000);
-  t.ok('¼ の速さで再生される', Date.now() - start > 4000, `${((Date.now() - start) / 1000).toFixed(1)} 秒`);
-  await page.locator('[data-slow]').uncheck();
-  await page.locator('[data-go]').click();
-  await t.until(() => /着きました/.test(document.querySelector('[data-verdict]').textContent), null, 25000);
-  t.ok('「転がす」でもう一度走る', /0\.43 秒早く/.test(await t.text('[data-verdict]')));
-}
-
-/** 壁の道具。ゆるめる・締める・形を残す */
-async function tools(t, touch) {
-  const { page } = t;
-  await t.home();
-  await settled(page);
-  const value = () => page.locator('[data-knob]').evaluateAll((k) => k.map((x) => x.getAttribute('aria-valuenow')).join());
-  await page.locator('[data-tool="tape"]').click();
-  await t.until(() => /壁に残しました/.test(document.querySelector('[data-verdict]').textContent));
-  t.ok('テープで形を残せる', (await t.text('[data-tool="tape"]')) === 'はがす');
-  const before = await value();
-  await page.locator('[data-tool="spanner"]').click();
-  await t.until(() => /勝手な形/.test(document.querySelector('[data-verdict]').textContent));
-  t.ok('ゆるめるとレールの形が変わる', (await value()) !== before);
-  await t.until(() => /着きました|遅れました/.test(document.querySelector('[data-verdict]').textContent), null, 25000);
-  t.ok('残した形との差も出る', /壁に残した形(?:より|と同じ速さ)/.test(await t.text('[data-verdict]')), await t.text('[data-verdict]'));
-  await t.shot('tools');
-  await page.locator('[data-tool="driver"]').click();
-  await t.until(() => /秒縮みました|これがいちばん速い/.test(document.querySelector('[data-verdict]').textContent));
-  t.ok('締めると、何番目を何 cm 動かして何秒縮んだかが出る', true, await t.text('[data-verdict]'));
-  t.ok('寄り道「道具」が記録され、部品箱の数が増える', (await t.found()).includes('tool'));
-  await t.until(() => Number(document.querySelector('[data-count]').textContent) >= 1);
-
-  // 3D の鐘と作業灯。画面の大きさで位置が変わるので、反応する所を探して押す
-  if (touch) return;
-  await t.until(() => /着きました|遅れました/.test(document.querySelector('[data-verdict]').textContent), null, 25000);
-  const press = async (left, right, top, bottom) => {
-    const { width, height } = page.viewportSize();
-    for (let y = top; y <= bottom; y += 0.03)
-      for (let x = left; x <= right; x += 0.02) {
-        await page.mouse.move(width * x, height * y);
-        if (!(await page.locator('[data-race]').evaluate((e) => 'hot' in e.dataset))) continue;
-        await page.mouse.click(width * x, height * y);
-        return;
-      }
-  };
-  await press(0.68, 0.86, 0.45, 0.7);
-  t.ok('鐘を押すと鳴り、記録に残る', /鐘を鳴らした/.test(await t.text('[data-steps]')));
-  await press(0.3, 0.5, 0.2, 0.45);
-  t.ok('作業灯を押すと、夜になる', (await page.evaluate(() => document.documentElement.dataset.light)) === 'night');
-}
-
-/** ページを貫くレール。球、照明、境目のつまみ */
-async function journey(t, touch) {
-  const { page } = t;
-  await t.home();
-  const live = () => page.locator('[data-zone][data-live]').count();
-  t.ok('はじめは、どの区画も照明が点いていない', (await live()) === 0);
-  // 案内の全体が画面に入る前は点かず、入ってから 8 秒だけ読める（先に 10 秒待ってから境目へ行っても消えない）
-  const hintState = () =>
-    page.evaluate(() => {
-      const h = document.querySelector('.edge__hint');
-      if (!h) return { gone: true };
-      const r = h.getBoundingClientRect();
-      return { gone: false, on: h.hasAttribute('data-on'), whole: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth };
-    });
-  const early = await hintState();
-  await page.waitForTimeout(10000);
-  const late = await hintState();
-  t.ok('最初の画面で案内全体が見えていない間は、10 秒たっても消えず、点きもしない', late.gone === false && (late.whole || late.on === false), JSON.stringify({ early, late }));
-  await t.show('[data-zone] .edge', 200);
-  await t.until(() => document.querySelector('.edge__hint')?.hasAttribute('data-on'));
-  const hint = await page.locator('.edge__hint').boundingBox();
-  t.ok(
-    '最初の境目に「ここの赤丸でも曲げられます」が出て、画面に収まる',
-    /ここの赤丸でも曲げられます/.test(await t.text('.edge__hint')) && hint.x >= 0 && hint.x + hint.width <= page.viewportSize().width,
-    JSON.stringify(hint),
-  );
-  // 赤丸 4 個（半径 13px まで）と案内が重ならない
-  const overlap = await page.evaluate(() => {
-    const h = document.querySelector('.edge__hint').getBoundingClientRect();
-    return [...document.querySelectorAll('[data-zone] .edge')[0].querySelectorAll('.peg:not(.peg--cap)')].map((peg, i) => {
-      const c = peg.getBoundingClientRect();
-      const x = c.left + c.width / 2;
-      const y = c.top + c.height / 2;
-      const dx = Math.max(h.left - x, 0, x - h.right);
-      const dy = Math.max(h.top - y, 0, y - h.bottom);
-      return { i: i + 1, gap: Math.round(Math.hypot(dx, dy)) };
-    });
-  });
-  t.ok('案内は 4 個の赤丸（半径 13px）のどれとも重ならない', overlap.length === 4 && overlap.every((o) => o.gap >= 13), JSON.stringify(overlap));
-  const whole = await hintState();
-  t.ok('案内全体が画面に入ってから点いている', whole.on === true && whole.whole === true, JSON.stringify(whole));
-  await page.waitForTimeout(5500);
-  t.ok('全体が見えてから 5 秒後も、案内はまだ読める', (await hintState()).gone === false);
-  await t.until(() => !document.querySelector('.edge__hint'), null, 6000);
-  t.ok('8 秒たつと、案内は片づき、既読として保存される', (await page.evaluate(() => localStorage.getItem('zrg:hint-edge'))) === '1');
-  await page.evaluate(() => localStorage.removeItem('zrg:hint-edge'));
-  await t.home();
-  await t.show('[data-zone] .edge', 200);
-  await t.until(() => document.querySelector('.edge__hint')?.hasAttribute('data-on'));
-  await page.locator('[data-zone] .edge').first().click({ position: { x: 4, y: 4 }, force: true });
-  await t.until(() => !document.querySelector('.edge__hint'));
-  await t.home();
-  await page.waitForTimeout(800);
-  t.ok('触ると消え、次に開いた時は出ない', (await page.locator('.edge__hint').count()) === 0 && (await page.evaluate(() => localStorage.getItem('zrg:hint-edge'))) === '1');
-  const ball = () => page.evaluate(() => {
-    const b = document.querySelector('[data-ball]').getBoundingClientRect();
-    return { x: b.x, y: b.y };
-  });
-  const seen = [];
-  const total = await page.locator('[data-zone]').count();
-  const step = page.viewportSize().height * 0.45;
-  const end = await page.evaluate(() => document.documentElement.scrollHeight);
-  for (let y = 0; y <= end; y += step) {
-    await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y);
-    await page.waitForTimeout(230);
-    const b = await ball();
-    if (b.y > -40 && b.y < page.viewportSize().height + 40) seen.push(Math.round(b.x));
+  const z = page.locator('[data-key=Z]');
+  const r = page.locator('[data-key=R]');
+  const g = page.locator('[data-key=G]');
+  if (touch) await z.tap(); else await z.click();
+  t.ok('一灯だけ応答', await page.locator('.board__strip[data-flash] [data-lens]').count() === 1);
+  await t.shot('one');
+  await page.evaluate(() => { for (let i = 0; i < 10; i++) document.querySelector('[data-key=R]').click(); });
+  for (const count of [2, 4, 8]) {
+    await page.locator('#lights').press('ArrowRight');
+    const banks = await page.locator('.board__strip, .edge__bank').evaluateAll((els) => els.map((e) => e.querySelectorAll('[data-lens]').length));
+    t.ok(`全区画と看板に ${count} 灯`, banks.length === 8 && banks.every((n) => n === count));
   }
-  t.ok('スクロールの間、球が画面の中をついて来る', seen.length > end / step / 2, `${seen.length} 回`);
-  t.ok('球が左右の端を行き来する', Math.min(...seen) < 60 && Math.max(...seen) > page.viewportSize().width - 80);
-  await t.until(() => 'in' in document.querySelector('[data-ball]').dataset);
-  t.ok('最後は箱に入る', true);
-  await page.waitForTimeout(600);
-  await t.shot('end');
-  t.ok('通った区画の照明が全部点く', (await live()) === total, `${total} 区画`);
-
-  // 途中へ飛んでも、球が追いつく
-  await page.locator('.header nav a', { hasText: 'Notes' }).click();
-  await t.until(() => {
-    const b = document.querySelector('[data-ball]').getBoundingClientRect();
-    return Math.abs(document.querySelector('#notes').getBoundingClientRect().top) < 120 && b.y > 0 && b.y < innerHeight;
-  });
-  t.ok('ページ内リンクで移動しても、球が追いつく', true);
-  t.ok('ヘッダーの下線が、球のいる区画を示す', (await page.locator('.header nav a[data-here]').textContent()) === 'Notes');
-
-  // 境目のつまみ
-  await t.show('#work-dsh-mobile-ui', 160);
-  await page.waitForTimeout(700);
-  const hero = await page.locator('[data-knob]').nth(2).getAttribute('aria-valuenow');
-  const peg = middle(await page.locator('#work-dsh-mobile-ui [data-peg]').nth(2).evaluate((e) => e.getBoundingClientRect().toJSON()));
-  const other = () => page.locator('#notes .edge [data-rail]').first().getAttribute('d');
-  const far = await other();
-  if (touch) await page.touchscreen.tap(peg.x, peg.y);
-  else await t.drag(line(peg, { x: peg.x, y: peg.y - 70 }));
-  await page.waitForTimeout(900);
-  t.ok('境目のつまみで、主役のレールも曲がる', (await page.locator('[data-knob]').nth(2).getAttribute('aria-valuenow')) !== hero);
-  t.ok('離れた境目も、同じ形に曲がる', (await other()) !== far);
-  t.ok('寄り道「レール」が記録される', (await t.found()).includes('rail'));
-  await t.shot('edge-bent');
+  await page.locator('#offset').press('End');
+  await page.waitForTimeout(550);
+  const start = middle(await r.boundingBox());
+  const pen = await t.pen();
+  await pen.down(start);
+  await pen.move({ x: start.x + 64, y: start.y });
+  t.ok('横引きで沈む', await r.evaluate((key) => getComputedStyle(key.firstElementChild).transform !== 'none'));
+  await pen.up();
+  await t.until(() => !!document.querySelector('[data-key=R][data-selected]'));
+  t.ok('隣が遅れてお辞儀する', await z.evaluate((key) => key.firstElementChild.getAnimations().some((a) => a.effect.getTiming().delay > 0)));
+  await t.shot('offset');
+  await page.locator('#offset').fill('0');
+  t.ok('中央に戻すと揃う', await z.evaluate((key) => getComputedStyle(key.firstElementChild).rotate === '0deg'));
+  await page.waitForTimeout(550);
+  await g.press('Space');
+  t.ok('キーボードでも弾ける', await g.evaluate((key) => key.hasAttribute('data-selected')));
+  await page.waitForTimeout(550);
+  await t.show('#work');
+  await t.until(() => flashes.some(([id]) => id === 'work-metal-frame-renderer'));
+  const starts = await page.evaluate(() => flashes);
+  t.ok('最初の区画だけが応答し、点灯間隔は 500 ms 以上', starts.filter(([id]) => id !== 'sign').length === 1 && starts.every(([, at], i) => !i || at - starts[i - 1][1] >= 500), JSON.stringify(starts));
+  await page.keyboard.type('zigzag');
+  t.ok('隠し入力でも球は一つ', !await page.locator('.spill').count() && await page.locator('[data-ball]').count() === 1);
   if (touch) {
-    // つまみの上から始めたスワイプでも、ページはスクロールする
-    const start = await page.evaluate(() => scrollY);
-    const at = middle(await page.locator('#work-dsh-mobile-ui [data-peg]').nth(1).evaluate((e) => e.getBoundingClientRect().toJSON()));
-    await t.drag(line(at, { x: at.x, y: at.y - 160 }, 10));
-    await page.waitForTimeout(500);
-    t.ok('つまみの上からでもスクロールできる', (await page.evaluate(() => scrollY)) > start + 60);
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    const p = middle(await z.boundingBox());
+    await t.drag(line(p, { x: p.x, y: p.y - 135 }));
+    t.ok('文字上の縦パンを奪わない', await page.evaluate(() => scrollY > 0 && !document.querySelector('[data-held]')));
   }
-}
-
-async function rulerEdge(t) {
-  const { page } = t;
-  await t.home();
-  await t.show('#ruler');
-  await page.locator('#ruler canvas[aria-label*="と 1 文字ずつ"]').waitFor();
-  await page.locator('#ruler-text').fill('旅');
-  await t.until(() => document.querySelector('[data-path]').textContent === '20');
-  await page.evaluate(() => document.fonts.ready);
-  const canvas = page.locator('#ruler canvas');
-  const box = await canvas.boundingBox();
-  const center = middle(box);
-  await t.drag(line({ x: center.x - 62, y: center.y + 6 }, { x: box.x + box.width - 8, y: center.y }));
-  await t.shot('edge');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-save]').click()]);
-  const png = readFileSync(await download.path());
-  writeFileSync(`${SHOTS}/ruler-edge.png`, png);
-  // 右端に寄せた 1 節の中央だけを見る。目盛りと留め具の黒は数えない
-  const ink = await canvas.evaluate(async (el, bytes) => {
-    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    const copy = document.createElement('canvas');
-    copy.width = image.width;
-    copy.height = image.height;
-    copy.getContext('2d').drawImage(image, 0, 0);
-    return [el, copy].map((c) => {
-      const { data } = c.getContext('2d').getImageData(c.width * 0.68, c.height * 0.46, c.width * 0.13, c.height * 0.08);
-      let count = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        if (data[i] < 80 && data[i + 3] > 240) count++;
-      }
-      return count;
-    });
-  }, new Uint8Array(png));
-  t.ok('右端へ引いても画面と PNG に「旅」が残る', ink.every((count) => count > 20), ink.join(' / '));
-
-  await page.locator('#ruler-text').fill('旅行');
-  await page.locator('#ruler-fold').fill('20');
-  await t.until(() => document.querySelector('[data-gap]').textContent === '38');
-  await t.drag(line({ x: center.x + 122, y: center.y + 19 }, { x: center.x, y: center.y + 19 }, 16));
-  await t.shot('center');
-  t.ok('右端を中央まで引いて曲げられる', Number(await t.text('[data-gap]')) < 30, await t.text('[data-gap]'));
-
-  await page.locator('#ruler-fold').fill('0');
-  await t.until(() => document.querySelector('[data-gap]').textContent === '40');
-  await t.drag(line({ x: center.x + 120, y: center.y }, { x: box.x + 8, y: center.y }, 16));
-  await t.shot('left');
-  t.ok('左端へ引いてもまっすぐな 2 節が重ならない', (await t.text('[data-gap]')) === '40', await t.text('[data-gap]'));
-}
-
-async function rulerRotate(t) {
-  const { page } = t;
-  await t.home();
-  await t.show('#ruler');
-  const canvas = page.locator('.ruler canvas');
-  await page.locator('#ruler canvas[aria-label*="と 1 文字ずつ"]').waitFor();
-  await page.locator('#ruler-text').fill('旅行');
-  await page.locator('#ruler-fold').fill('20');
-  await page.evaluate(() => document.fonts.ready);
-  await t.until(() => document.querySelector('[data-gap]').textContent === '38');
-  await page.waitForTimeout(1500);
-  const { x, y, width, height } = await canvas.boundingBox();
-  const from = { x: x + width - 50, y: y + height / 2 + 20 };
-  await t.drag(line(from, { x: x + width / 2, y: y + height / 2 }, 10), 500);
-  await page.waitForTimeout(2500);
-  const gap = await t.text('[data-gap]');
-  t.ok('右端を曲げて尺が縮む', Number(gap) < 38, `38 → ${gap} cm`);
-  const image = () => canvas.evaluate((c) => c.toDataURL());
-  const bent = await image();
-  await t.shot('bent');
-  await page.setViewportSize({ width: 844, height: 390 });
-  await t.until((w) => document.querySelector('.ruler canvas').width > w, width);
-  await t.show('#ruler');
-  await t.shot('wide');
-  const wide = await t.text('[data-gap]');
-  await page.setViewportSize({ width: 390, height: 844 });
-  await t.show('#ruler');
-  await t.shot('back');
-  const back = await t.text('[data-gap]');
-  t.ok('縦横を切り替えても曲げた形を保つ', wide === gap && back === gap && (await image()) === bent, `${gap} → ${wide} → ${back} cm`);
-}
-
-async function rulerRestore(t, animate = false) {
-  const { page } = t;
-  await t.home();
-  await t.show('#ruler');
-  await t.until(() => document.querySelector('[data-gap]').textContent);
-  await page.evaluate(() => document.fonts.ready);
-  const canvas = page.locator('.ruler canvas');
-  const { x, y, height } = await canvas.boundingBox();
-  const from = { x: x + 40, y: y + height / 2 + 30 };
-  const initial = await t.text('[data-gap]');
-  if (animate) await t.drag(line(from, { x: from.x + 265, y: from.y - 120 }, 1));
-  else await t.drag(line(from, { x: from.x + 180, y: from.y + 55 }, 8));
-  const gap = await t.text('[data-gap]');
-  t.ok('左端を曲げて端から端までの長さが変わる', gap !== initial, `${initial} → ${gap} cm`);
-  const image = () => canvas.evaluate((c) => c.toDataURL());
-  const bent = await image();
-  await t.shot('bent');
-  await page.locator('[data-measure]').click();
-  await t.until(() => /レースの計算では/.test(document.querySelector('[data-ruler-note]').textContent));
-  // 同じ曲げ方を再現できるよう、戻すときだけアニメーションを有効にする。
-  if (animate) await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.locator('[data-measure]').click();
-  await t.until((value) => document.querySelector('.ruler canvas').toDataURL() === value, bent, 5000);
-  await t.shot('restored');
-  const restored = await t.text('[data-gap]');
-  t.ok('測定前の折れ尺の形に戻る', restored === gap && (await image()) === bent, `${gap} → ${restored} cm`);
-}
-
-async function ruler(t, touch) {
-  const { page } = t;
-  await page.addInitScript(probes);
-  await t.home();
-  await t.show('#about', 0);
-  await t.until(() => document.querySelector('[data-rate]').textContent);
-  const folded = Number(await t.text('[data-rate]'));
-  t.ok('球が届くまで、折れ尺はたたまれている', folded > 6, String(folded));
-  await t.show('#ruler');
-  const rate = () => t.text('[data-rate]').then(Number);
-  const still = () =>
-    page.evaluate(async () => {
-      const read = () => document.querySelector('[data-gap]').textContent;
-      for (let i = 0, last = ''; i < 60; i++) {
-        await new Promise((r) => setTimeout(r, 150));
-        if (read() === last) return;
-        last = read();
-      }
-    });
-  await t.until(() => 'live' in document.querySelector('#about').dataset);
-  await still();
-  const first = await rate();
-  t.ok('球が届くと伸びる', first < folded * 0.6, `${folded} → ${first}`);
-  await t.shot('ruler');
-  const defaultNote = await t.text('[data-ruler-note]');
-  await page.locator('#ruler-fold').fill('80');
-  await t.until((r) => Number(document.querySelector('[data-rate]').textContent) > r * 1.3, first);
-  t.ok('「たたむ」で寄り道率が上がる', true, `${first} → ${await rate()}`);
-
-  await page.locator('[data-measure]').click();
-  // 尺が止まると、読み取った値と計算の値が並んで出る
-  await t.until(() =>
-    document.querySelector('[data-ruler-note]').textContent.includes(`${document.querySelector('[data-rate]').textContent} 倍、レースの計算では 1.29 倍`),
-  );
-  const measured = await rate();
-  t.ok('レールを測ると、レースの 1.29 倍より少し短く出る', measured > 1.2 && measured <= 1.29, String(measured));
-  t.ok('測った値と計算の値を、並べて説明する', true);
-  await t.shot('ruler-measure');
-  await page.locator('[data-measure]').click();
-  t.ok('元の形に戻すと案内も戻る', (await t.text('[data-ruler-note]')) === defaultNote);
-
-  // 1 文字・2 文字でも、測定が完了条件に届いて描画が止まる
-  for (const text of ['寄', '寄り']) {
-    await page.locator('#ruler-text').fill(text);
-    await page.locator('[data-measure]').click();
-    await t.until(() => /レースの計算では/.test(document.querySelector('[data-ruler-note]').textContent), null, 8000);
-    await page.waitForTimeout(400);
-    const before = await page.evaluate(() => window.__probe.total);
-    await page.waitForTimeout(900);
-    const frames = (await page.evaluate(() => window.__probe.total)) - before;
-    t.ok(`折れ尺が「${text}」だけでも、測定が終わって描画が止まる`, frames <= 3, `${frames} フレーム`);
-    await page.locator('[data-measure]').click();
-  }
-
-  await page.locator('#ruler-text').fill('旅行');
-  await page.locator('#ruler-fold').fill('20');
-  await page.locator('[data-measure]').click();
-  await t.until(() => /レースの計算では/.test(document.querySelector('[data-ruler-note]').textContent));
-  await page.locator('#ruler-fold').fill('80');
-  await page.locator('#ruler-text').fill('旅');
-  await t.until(() => document.querySelector('[data-rate]').textContent === '1.00');
-  const note = await t.text('[data-ruler-note]');
-  t.ok('「たたむ」で測定を解除すると案内も戻る', note === defaultNote, note);
-
-  await page.locator('#ruler-text').fill('寄り道');
-  await t.until(() => document.querySelector('[data-path]').textContent === '60');
-  t.ok('文字を変えると節の数が変わる', true);
-  t.ok('頭の 1 文字が球に入る', (await t.text('[data-mark]')) === '寄');
-  t.ok('書いた言葉がシャッターに入る', (await t.text('[data-stencil]')) === '寄り道');
-  await page.locator('#ruler-fold').fill('10');
-  await still();
-  const canvas = page.locator('.ruler canvas');
-  await canvas.scrollIntoViewIfNeeded();
-  const c = await canvas.boundingBox();
-  const gap = await t.text('[data-gap]');
-  const from = middle(c);
-  const scrolled = await page.evaluate(() => scrollY);
-  // 真ん中の節をつかんで動かす
-  await t.drag(line(from, { x: from.x + 40, y: from.y + 90 }, 8), 250);
-  t.ok('折れ尺をつまむ間はページが動かない', (await page.evaluate(() => scrollY)) === scrolled);
-  await page.waitForTimeout(200);
-  t.ok('折れ尺をつまんで曲げられる', (await t.text('[data-gap]')) !== gap, `端から端まで ${gap} → ${await t.text('[data-gap]')} cm`);
-  await t.shot('ruler-bent');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-save]').click()]);
-  t.ok('PNG を保存できる', download.suggestedFilename() === 'zrg-ruler.png');
-
-  // 歯車。1 つ回すと 3 つとも回る
-  await t.show('#gears', 0);
-  await page.waitForTimeout(500);
-  const turns = () => page.locator('[data-gear]').evaluateAll((g) => g.map((x) => Number(x.getAttribute('transform').match(/rotate\((-?[\d.]+)/)[1])));
-  const g0 = await turns();
-  // 歯の先のあたりをつかむ。隙間に当たっても回せる
-  const gear = await page.locator('[data-gear="0"] .gear__hit').evaluate((e) => {
-    const m = e.getScreenCTM();
-    return { x: m.e, y: m.f, r: Number(e.getAttribute('r')) * Math.hypot(m.a, m.b) };
-  });
-  await t.drag(line({ x: gear.x - gear.r * 0.95, y: gear.y }, { x: gear.x, y: gear.y - gear.r * 0.6 }, 6));
-  const g1 = await turns();
-  const [a, b, d] = g1.map((v, i) => v - g0[i]);
-  t.ok('歯車が歯数の比で、互い違いに回る', Math.abs(a) > 5 && Math.abs(b / a + 14 / 20) < 0.03 && Math.abs(d / a - 1) < 0.03, `${a.toFixed(0)}° ${b.toFixed(0)}° ${d.toFixed(0)}°`);
-  await t.shot('gears');
-
-  // 取っ手を持てなくても、通常のボタンで押せる。説明は歯車のすぐ下にある
-  const order = await page.evaluate(() => {
-    const svg = document.querySelector('.gears > svg').getBoundingClientRect();
-    const note = document.querySelector('.gears__note').getBoundingClientRect();
-    const first = document.querySelector('.gears ul').getBoundingClientRect();
-    return { below: note.top >= svg.bottom - 1, before: note.bottom <= first.top + 1 };
-  });
-  t.ok('「歯車をひと押しすると下の模型も回ります」が、歯車のすぐ下・説明の前にある', order.below && order.before, JSON.stringify(order));
-  const before = await turns();
-  await page.locator('[data-gear-push]').focus();
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(700);
-  const after = await turns();
-  t.ok('ボタンだけで歯車が回る', after.some((v, i) => Math.abs(v - before[i]) > 3), after.join());
 }
 
 async function shutter(t, touch) {
@@ -800,12 +346,11 @@ async function shutter(t, touch) {
 async function spill(t) {
   const { page } = t;
   await page.addInitScript(() => localStorage.setItem('zrg:found', 'rail,ruler,phone,btw'));
-  await t.home();
-  t.ok('前に見つけた寄り道が、部品箱に残っている', (await t.text('[data-count]')) === '4');
+  await page.goto(`${BASE}/notes/`);
+  t.ok('前に見つけた寄り道が、部品箱に残っている', (await t.text('[data-count]')) === '3');
   await page.locator('[data-sound]').click();
   t.ok('音のボタンが入る', (await page.locator('[data-sound]').getAttribute('aria-pressed')) === 'true');
   await page.locator('[data-sound]').click();
-  await t.show('#work-dsh-mobile-ui');
   await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.type('zigzag');
   await page.waitForSelector('.spill');
@@ -975,8 +520,7 @@ async function plugins(t) {
   t.ok('Esc で閉じる', !(await isOpen()));
   t.ok('Esc で閉じたあと、フォーカスは開閉ボタンにある', await page.evaluate(() => document.activeElement.matches('[data-fab]')));
   t.ok('閉じたあとは、裏の入力ボタンを使える', await page.evaluate(() => !document.querySelector('[data-composer]').inert));
-  const toast = await page.evaluate(() => getComputedStyle(document.querySelector('[data-toast]')).opacity);
-  t.ok('達成の通知は画面に重ねず、読み上げにだけ出す', toast === '0' && /寄り道 \d+ \/ 12/.test(await t.text('[data-toast]')), toast);
+  t.ok('トップに部品箱の通知はない', !await page.locator('[data-toast]').count());
   await page.locator('[data-composer]').click();
   await page.waitForTimeout(600);
   const place = async () => {
@@ -1229,114 +773,6 @@ async function plugins(t) {
   t.ok('3 つの寄り道が記録される', (await t.found()).sort().join() === 'btw,glyph,phone', (await t.found()).join());
 }
 
-async function report(t) {
-  const { page } = t;
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem('seeded')) return;
-    sessionStorage.setItem('seeded', '1');
-    localStorage.setItem('zrg:found', 'rail,ruler,orrery');
-    localStorage.setItem('zrg:words', 'ネジ丸');
-    localStorage.setItem('zrg:best', '1.234');
-  });
-  await t.home();
-  // 行って戻ると寄り道率が上がる
-  for (const s of ['#notes', '#about', '#links', '#log']) {
-    await t.show(s);
-    await page.waitForTimeout(250);
-  }
-  await t.until(() => /まっすぐ来た場合の [\d.]+ 倍/.test(document.querySelector('[data-r-text="walk"]').textContent));
-  t.ok('読んだ道のりが寄り道率になる', true, (await t.text('[data-r-text="walk"]')).match(/[\d.]+ 倍/)[0]);
-  t.ok('当番に、折れ尺の名前が入る', (await t.text('[data-duty]')) === 'ネジ丸');
-  t.ok('レールの形と自己ベストが入る', /1\.29 倍.*1\.46 秒.*1\.234 秒/.test(await t.text('[data-r-text="rail"]')));
-  t.ok('見つけた寄り道が 3 個並ぶ', (await page.locator('.report__list [data-found]').count()) === 3 && (await t.text('[data-r-count]')) === '3');
-  await page.waitForTimeout(500);
-  await t.shot('report');
-  // 隅の部品箱は、押す所に重ならない（重なる間はしまわれる）
-  for (const target of ['[data-report-save]', '[data-report-clear]']) {
-    await page.locator(target).evaluate((e) => e.scrollIntoView({ block: 'end', behavior: 'instant' }));
-    await page.waitForTimeout(700);
-    const covered = await page.evaluate(() => {
-      const box = document.querySelector('[data-parts]');
-      if (getComputedStyle(box).visibility === 'hidden') return [];
-      const a = box.getBoundingClientRect();
-      return [...document.querySelectorAll('main button, main .button, main input:not(.sr)')]
-        .filter((e) => e.getClientRects().length)
-        .filter((e) => {
-          const b = e.getBoundingClientRect();
-          return b.right > a.left && b.left < a.right && b.bottom > a.top && b.top < a.bottom && b.bottom > 0 && b.top < innerHeight;
-        })
-        .map((e) => e.textContent.trim().slice(0, 12) || e.className);
-    });
-    t.ok(`${target} の近くで、部品箱が押す所に重なっていない`, covered.length === 0, covered.join());
-  }
-  t.ok('見つけた寄り道が、スマホ見本のサイドバーにも 3 個並ぶ', (await page.locator('[data-sessions] li').count()) === 3);
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-report-save]').click()]);
-  t.ok('日報を PNG で保存できる', /^zrg-report-\d{8}\.png$/.test(download.suggestedFilename()));
-  await download.saveAs(`${SHOTS}/report-${page.viewportSize().width}.png`);
-  await page.locator('[data-report-clear]').click();
-  t.ok('記録を消せる', (await t.found()).length === 0 && (await t.text('[data-count]')) === '0');
-  t.ok('消すと、スマホ見本の一覧も空表示に戻る', /まだありません/.test(await t.text('[data-sessions]')) && (await page.locator('[data-sessions] li').count()) === 1);
-  // 獲得の直後に消しても、飛んでいた球が古い数を戻さない
-  await page.evaluate(() => {
-    document.querySelector('[data-gear-push]').click();
-    setTimeout(() => document.querySelector('[data-report-clear]').click(), 120);
-  });
-  await page.waitForTimeout(1600);
-  t.ok(
-    '獲得の直後に消しても、1 秒後まで部品箱・日報・スマホ見本・記録が空のまま',
-    (await t.text('[data-count]')) === '0' && (await t.text('[data-r-count]')) === '0' && /まだありません/.test(await t.text('[data-sessions]')) && (await t.found()).length === 0 && (await page.locator('.flying').count()) === 0,
-  );
-  await t.show('[data-btw]');
-  await page.locator('[data-ask="next"]').click();
-  await t.until(() => /個まわりました。$/.test(document.querySelector('[data-answer]').textContent));
-  const answer = await t.text('[data-answer]');
-  const count = await t.text('[data-count]');
-  t.ok('初回の質問も寄り道に数え、回答と部品箱が一致する', count === '1' && / 11 個です。いままでに 1 個まわりました。$/.test(answer), `${answer} 部品箱: ${count}`);
-  // 11 件の状態で最後の 1 件を獲得し、通知が出ている間に日報を消す。通知・新着の印・箱の表示条件が残らない
-  await page.evaluate(() => localStorage.setItem('zrg:found', 'rail,straight,tool,shutter,gear,ruler,orrery,phone,btw,glyph,note'));
-  await page.reload();
-  await page.waitForSelector('[data-race][data-ready="svg"]', { timeout: 25000 });
-  await t.until(() => document.querySelector('[data-count]').textContent === '11');
-  await page.evaluate(() => document.querySelector('[data-spill]').click());
-  await t.until(() => document.querySelector('[data-toast]').hasAttribute('data-on'), null, 4000);
-  t.ok('12 件そろうと、画面に達成の通知が出る', /全部見つけた/.test(await t.text('[data-toast]')) && (await page.locator('[data-fab][data-fresh]').count()) === 1);
-  await page.evaluate(() => document.querySelector('[data-report-clear]').click());
-  const gone = await page.evaluate(() => ({
-    on: document.querySelector('[data-toast]').hasAttribute('data-on'),
-    text: document.querySelector('[data-toast]').textContent,
-    fresh: document.querySelector('[data-fab]').hasAttribute('data-fresh'),
-  }));
-  t.ok('日報を消すと、達成の通知・文・スマホ見本の新着の点も消える', !gone.on && gone.text === '' && !gone.fresh, JSON.stringify(gone));
-  await page.evaluate(() => document.querySelector('[data-spill]').click());
-  await page.waitForTimeout(400);
-  const again = await page.evaluate(() => ({ on: document.querySelector('[data-toast]').hasAttribute('data-on'), text: document.querySelector('[data-toast]').textContent }));
-  t.ok('そのあと 1 件だけ獲得しても、前の「全部そろった」表示は戻らず、読み上げ用の文だけ入る', !again.on && /1 \/ 12/.test(again.text), JSON.stringify(again));
-  await page.waitForTimeout(4800);
-  t.ok('4.2 秒を過ぎても、通知は画面に出ない', !(await page.locator('[data-toast][data-on]').count()));
-  // 別のタブで 0→1 件になった時、ページ先頭の箱は「まだ出さない」状態を引きずらない
-  await page.evaluate(() => {
-    document.querySelector('[data-report-clear]').click();
-    scrollTo({ top: 0, behavior: 'instant' });
-  });
-  await page.waitForTimeout(500);
-  const idleBefore = await page.locator('[data-parts][data-idle]').count();
-  const other = await page.context().newPage();
-  await other.goto(BASE);
-  await other.evaluate(() => localStorage.setItem('zrg:found', 'note'));
-  await t.until(() => document.querySelector('[data-count]').textContent === '1');
-  await page.waitForTimeout(300);
-  t.ok('別のタブで 0→1 件になると、ページ先頭でも箱の data-idle が外れる', idleBefore === 1 && (await page.locator('[data-parts][data-idle]').count()) === 0, `前 ${idleBefore}`);
-  await other.close();
-  const hrefs = await page.locator('.links a').evaluateAll((a) => a.map((x) => x.href));
-  t.ok('GitHub と X へのリンク', hrefs.join() === 'https://github.com/zrg-jp,https://x.com/HARU_4538');
-  await t.show('#links');
-  await page.waitForTimeout(600);
-  await t.shot('links');
-  await t.show('#notes');
-  await page.waitForTimeout(1200);
-  await t.shot('notes-section');
-}
-
 async function pages(t, touch) {
   const { page } = t;
   await t.home();
@@ -1464,58 +900,15 @@ async function pages(t, touch) {
 async function calm(t) {
   const { page } = t;
   await t.home();
-  await page.waitForTimeout(1200);
-  t.ok('動きを減らす設定では、勝手に転がらない', (await t.text('[data-clock="mine"]')) === '0.00');
-  t.ok('動きを減らす設定のため自動では転がらないことを、操作パネルが知らせる', await page.locator('[data-calm-note]').isVisible());
-  t.ok('照明は、はじめから全部点いている', (await page.locator('[data-zone]:not([data-live])').count()) === 0);
-  // 自動では転がらないが、「転がす」を明示的に押した 1 回は、球が転がり、時計が途中の値を経て進む
-  const seen = page.evaluate(
-    () =>
-      new Promise((done) => {
-        const clock = document.querySelector('[data-clock="mine"]');
-        const values = new Set();
-        const stop = (reason) => {
-          clearInterval(timer);
-          clearTimeout(limit);
-          done({ values: [...values], reason });
-        };
-        const timer = setInterval(() => {
-          values.add(clock.textContent);
-          if (/0\.17 秒早く/.test(document.querySelector('[data-verdict]').textContent)) stop('');
-        }, 16);
-        // 転がらなくなった時に、止まらず待ち続けない
-        const limit = setTimeout(() => stop(`8 秒たっても結果が出ない（時計: ${[...values].join(',')} / 文: ${document.querySelector('[data-verdict]').textContent}）`), 8000);
-      }),
-  );
-  await page.locator('[data-go]').click();
-  const { values, reason } = await seen;
-  t.ok('動きを減らす設定でも、「転がす」を押すと、球が転がって時計が進む', !reason && values.some((v) => v !== '0.00' && v !== '1.46'), reason || values.join());
-  t.ok('転がり終えると、結果が出る', (await t.text('[data-clock="mine"]')) === '1.46');
-  // 形を変えた後の自動の転がしは、動かさずに結果だけを出す
-  await page.locator('label:has(input[value="dive"])').click();
-  await page.waitForTimeout(300);
-  // 直前の「ジグザグ」の結果（1.46）が残っているだけの場合を除くため、別の値になったことを見る
-  const dive = await t.text('[data-clock="mine"]');
-  t.ok('形を変えた時は、動かさずに結果だけがすぐ出る', /早く着きました|遅れました|同じ速さ/.test(await t.text('[data-verdict]')) && dive !== '0.00' && dive !== '1.46', dive);
-  await page.locator('label:has(input[value="zigzag"])').click();
-  await page.waitForTimeout(300);
-  // 開いたまま設定が変わっても、案内の表示が追従する
+  await page.locator('#lights').press('End');
+  await page.locator('#offset').press('Home');
+  await page.locator('[data-key=G]').press('Enter');
+  t.ok('動き軽減では輪郭で示し点灯しない', !await page.locator('[data-flash]').count() && await page.locator('[data-selected]').evaluate((k) => getComputedStyle(k).outlineStyle !== 'none'));
+  t.ok('すべての区画は静止表示', !await page.locator('[data-zone]:not([data-live])').count());
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await t.until(() => document.querySelector('[data-calm-note]').hidden);
-  t.ok('動きを減らす設定を切ると、案内が消える', true);
+  await page.locator('[data-key=R]').click();
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await t.until(() => !document.querySelector('[data-calm-note]').hidden);
-  t.ok('動きを減らす設定に戻すと、案内がまた出る', true);
-  await t.shot('race');
-  // 動きを減らす設定でも、歯車は押すだけで回り、寄り道が記録される
-  await t.show('#gears', 0);
-  const angles = () => page.locator('[data-gear]').evaluateAll((g) => g.map((x) => Number(x.getAttribute('transform').match(/rotate\((-?[\d.]+)/)[1])));
-  const a0 = await angles();
-  await page.locator('[data-gear-push]').click();
-  await page.waitForTimeout(300);
-  const a1 = await angles();
-  t.ok('動きを減らしていても、ボタンで歯車の角度が変わる', a1.some((v, i) => Math.abs(v - a0[i]) > 3), a1.join());
-  t.ok('寄り道「歯車」が記録される', (await t.found()).includes('gear'));
+  await t.until(() => !document.querySelector('[data-flash]') && !document.querySelector('#sign').getAnimations({ subtree: true }).length);
   await page.locator('[data-shutter-close]').click();
   await page.waitForTimeout(150);
   t.ok('シャッターは動かずに切り替わる', (await page.locator('.shutter__door').boundingBox()).y === 0);
@@ -1525,8 +918,6 @@ async function calm(t) {
   await page.waitForTimeout(300);
   await t.shot('work');
   await t.show('.footer');
-  await page.locator('[data-spill]').click();
-  t.ok('球の代わりに説明が出る', /しまって/.test(await t.text('[data-spill-note]')) && !(await page.locator('.spill').count()));
   const running = await page.evaluate(() =>
     document
       .getAnimations()
@@ -1536,63 +927,10 @@ async function calm(t) {
   t.ok('動き続けるアニメーションがない', running.length === 0, running.join());
 }
 
-/** 画面の px で測った、ヒーローの筒の中心線・太さ・両端の口金・最初のレールの始まりと、筒が掛かった文字や操作部 */
-const pipeNow = (page) =>
-  page.evaluate(() => {
-    const rect = (e) => e.getBoundingClientRect().toJSON();
-    const svg = document.querySelector('[data-first]');
-    const path = svg.querySelector('[data-pipe="glass"]');
-    const m = path.getScreenCTM();
-    const length = path.getTotalLength();
-    const points = [];
-    for (let s = 0; s <= length; s += 4) points.push(path.getPointAtLength(s).matrixTransform(m));
-    points.push(path.getPointAtLength(length).matrixTransform(m));
-    const line = points.map(({ x, y }) => ({ x, y }));
-    const half = parseFloat(getComputedStyle(svg).strokeWidth) / 2;
-    const rail = document.querySelector('[data-zone] .rail--core');
-    const start = rail.getPointAtLength(0).matrixTransform(rail.getScreenCTM());
-    const covered = [...document.querySelectorAll('.race__head p, .race__head .letters__word, .race__panel :is(button, label, dt, dd, p), .race__tools .tag, [data-knob], .pull')]
-      .filter((e) => e.getClientRects().length)
-      .filter((e) => {
-        const r = e.getBoundingClientRect();
-        return line.some((p) => Math.hypot(Math.max(r.left - p.x, 0, p.x - r.right), Math.max(r.top - p.y, 0, p.y - r.bottom)) < half);
-      })
-      .map((e) => e.textContent.trim() || e.className);
-    return {
-      line,
-      half,
-      length,
-      covered,
-      start: { x: start.x, y: start.y },
-      ball: document.querySelector('[data-ball]').offsetWidth,
-      end: rect(svg.querySelector('[data-pipe="end"]')),
-      race: rect(document.querySelector('.race')),
-      stage: rect(document.querySelector('[data-stage]')),
-      panel: rect(document.querySelector('.race__panel')),
-      goal: rect(document.querySelector('.s-goal')),
-    };
-  });
-
-function pipeOk(t, label, g) {
-  const first = g.line[0];
-  const last = g.line[g.line.length - 1];
-  const show = (o) => JSON.stringify(o, (_, v) => (typeof v === 'number' ? Math.round(v * 10) / 10 : v));
-  t.ok(`${label}: 筒の口は天井ではなく、模型の高さにある`, first.y - g.half > g.stage.top + g.stage.height * 0.25 && first.y + g.half < g.panel.top, show({ first, stage: g.stage }));
-  t.ok(`${label}: 筒は、口から出口まで下り続け、右へ戻らない`, g.line.every((p, i) => !i || (p.y > g.line[i - 1].y - 0.01 && p.x > g.line[i - 1].x - 0.1)));
-  // 下の口金の下端とレールの間に、球 1 個ぶんが通る隙間（球 34px + 余裕）。離れすぎてもいけない
-  const gap = g.end.bottom - g.start.y;
-  const clear = g.start.y - g.end.bottom;
-  t.ok(`${label}: 筒の下の口は、最初のレールの真上にあり、球 1 個ぶんより少し広い隙間（${g.ball}px 超 〜 ${g.ball + 24}px）を空けている`, Math.abs(last.x - g.start.x) <= 2 && clear > g.ball + 6 && clear < g.ball + 24 && gap < 0, show({ last, start: g.start, clear, ball: g.ball }));
-  t.ok(`${label}: 下の口金は、レールまで伸びない（球が口金とレールの間を通れる）`, g.end.bottom < g.start.y - g.ball, show(g.end));
-  t.ok(`${label}: 筒が画面の右へはみ出さない`, last.x + g.half <= g.race.right + 0.5, show(last));
-  t.ok(`${label}: 筒が、文字・ボタン・つまみ・名札に掛からない`, g.covered.length === 0, g.covered.join());
-}
-
 /** 縦の筒を落ちている球が、筒の幅の中（左右に余裕を持って）に収まる。筒ごとに、筒の真ん中を読んでいる位置へスクロールして測る */
 async function dropFit(t) {
   const { page } = t;
   await t.home();
-  await page.locator('[data-go]').click();
   await t.until(() => 'out' in document.querySelector('[data-ball]').dataset);
   const count = await page.locator('[data-zone] > .tube').count();
   const rows = [];
@@ -1613,11 +951,11 @@ async function dropFit(t) {
     rows.push(row);
   }
   const seen = rows.filter((r) => r.inside);
-  t.ok('縦の筒を落ちる球を、7 本のうち 5 本以上で捉えた', seen.length >= 5, JSON.stringify(rows));
+  t.ok('縦の筒を落ちる球を、6 本のうち 5 本以上で捉えた', seen.length >= 5, JSON.stringify(rows));
   t.ok('縦の筒の中の球は、筒の中心から 1.5px 以内を通り、壁から左右に 3px 以上の余裕がある', seen.length > 0 && seen.every((r) => r.off <= 1.5 && r.room - r.off >= 3), JSON.stringify(seen));
 }
 
-/** 一番下までスクロールすると、画面の高さが低くても高くても、球が最後のレールを走り切って箱の口まで届く */
+/** 背の高い画面でも最終区画へ到達し、箱のない終点に一球だけ残る。 */
 async function bottom(t) {
   const { page } = t;
   const { width, height } = page.viewportSize();
@@ -1629,15 +967,15 @@ async function bottom(t) {
       await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
       await page.waitForTimeout(300);
       await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
-      const ok = await page
-        .waitForFunction(() => 'in' in document.querySelector('[data-ball]').dataset, null, { timeout: 15000 })
-        .then(() => true, () => false);
-      const miss = await page.evaluate(() => {
-        const b = document.querySelector('[data-ball]').getBoundingClientRect();
-        const m = document.querySelector('[data-spill]').getBoundingClientRect();
-        return Math.round(Math.hypot(b.left + b.width / 2 - (m.left + m.width / 2), b.top + b.height / 2 - (m.top + m.height * 0.3)));
+      await t.until(() => document.querySelector('footer[data-live]'));
+      const final = await page.evaluate(() => {
+        const ball = document.querySelector('[data-ball]');
+        const edge = document.querySelector('footer [data-edge]');
+        const b = ball.getBoundingClientRect();
+        const x = b.left + b.width / 2;
+        return !ball.hasAttribute('data-in') && (edge.dataset.edge === 'left' ? x < innerWidth / 4 : x > innerWidth * 0.75);
       });
-      t.ok(`${width}×${h}: 一番下までスクロールすると、球が箱に着く（口との距離 ${miss}px）`, ok && miss < 40, `着いた ${ok} / ${miss}px`);
+      t.ok(`${width}×${h}: 球が最後のレールの端まで届く`, final);
       if (h === height) await t.shot('bottom');
     }
   } finally {
@@ -1661,7 +999,8 @@ async function railMeasure(t) {
     };
     const rail = document.querySelector('[data-rail]');
     const before = rail.getAttribute('d');
-    document.querySelector('[data-knob]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    const peg = document.querySelector('[data-peg]').getBoundingClientRect();
+    document.querySelector('[data-edge]').dispatchEvent(new MouseEvent('click', { clientX: peg.x, clientY: peg.y }));
     return { reads, changed: before !== rail.getAttribute('d') };
   });
   t.ok('高さだけ変えると、筒の位置を読み直さずにレールが曲がる', result.changed && result.reads === 0, JSON.stringify(result));
@@ -1674,228 +1013,6 @@ async function railMeasure(t) {
     return Math.abs(start.x - tube.left - tube.width / 2);
   });
   t.ok('幅を変えても次のレールは筒の中央から始まる', gap < 1, String(gap));
-}
-
-/**
- * 筒とレールが途切れない。ヒーローの筒は、ゴールの鐘から最初のレールまで 1 本で続き、
- * 以降の筒は、前の境目の出口から次の境目のレールの始まりまで続く（浮き・ずれ・すき間がない）
- */
-async function tubes(t, wide = false) {
-  const { page } = t;
-  await t.home();
-  let before;
-  if (wide) {
-    // vw による寸法変更を止め、中央寄せの枠が横に動くだけの状態を作る。
-    await page.evaluate(() => {
-      const race = document.querySelector('.race');
-      const head = race.querySelector('.race__head');
-      head.style.fontSize = getComputedStyle(head).fontSize;
-      race.style.setProperty('--gutter', '72px');
-      race.style.setProperty('--lane', '72px');
-      race.style.setProperty('--edge', '187.2px');
-      race.style.maxWidth = '1440px';
-      race.style.marginInline = 'auto';
-    });
-    before = await pipeNow(page);
-    await page.waitForFunction(() => document.querySelector('[data-ball][data-out]'));
-    await page.setViewportSize({ width: 1600, height: 900 });
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  }
-  // ゴールした球が、筒の中を通って出てくる。球の中心と、筒の中心線の距離を毎コマ測る
-  const watch = () => page.evaluate(
-    () =>
-      new Promise((done) => {
-        const ball = document.querySelector('[data-ball]');
-        const path = document.querySelector('[data-pipe="glass"]');
-        const seen = [];
-        let from = 0;
-        let began = 0;
-        const frame = (now) => {
-          began ||= now;
-          // ゴールの知らせが壊れて球が出てこない時も、待ち続けずに失敗として返す
-          if (now - began > 10000) return done({ seen, out: false });
-          if ('out' in ball.dataset) {
-            from ||= now;
-            const b = ball.getBoundingClientRect();
-            const c = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-            const m = path.getScreenCTM();
-            const length = path.getTotalLength();
-            let near = { d: Infinity, s: 0, rest: 0 };
-            for (let s = 0; s <= length; s += 3) {
-              const q = path.getPointAtLength(s).matrixTransform(m);
-              const d = Math.hypot(q.x - c.x, q.y - c.y);
-              if (d < near.d) near = { d, s: s / length, rest: length - s };
-            }
-            // 出口の手前（球 1 個ぶん）からは、レールに載る位置へ寄っていく
-            if (near.rest < b.width * 1.5 || now - from > 4000) return done({ seen, out: near.rest < b.width * 1.5 });
-            seen.push(near);
-          }
-          requestAnimationFrame(frame);
-        };
-        requestAnimationFrame(frame);
-      }),
-  );
-  let { seen: ride, out } = await watch();
-  // 端末が重くて途中のコマがほとんど取れなかった時だけ、転がし直して測り直す
-  for (let i = 0; i < 3 && ride.length < 4; i++) {
-    await page.locator('[data-go]').click();
-    await t.until(() => !('out' in document.querySelector('[data-ball]').dataset));
-    ({ seen: ride, out } = await watch());
-  }
-  t.ok('ゴールした球が、筒の中に現れる', ride.length > 0, ride.length ? '' : '10 秒待っても、筒の中の球を 1 コマも測れない');
-  const worst = Math.max(...ride.map((r) => r.d));
-  t.ok(
-    'ゴールした球は、筒の口に現れ、中心線から 4px 以内を通って下の口まで進む',
-    out && ride.length > 3 && ride[0].s < 0.35 && worst <= 4,
-    `${ride.length} コマ / 最初 ${ride[0].s.toFixed(2)} / ずれ ${worst.toFixed(1)}px`,
-  );
-  if (wide) {
-    const after = await pipeNow(page);
-    t.ok('1440→1600px で模型の幅は変わらず、筒の口が 80px 右に移る',
-      before.stage.width === after.stage.width && Math.abs(after.line[0].x - before.line[0].x - 80) < 1);
-    return;
-  }
-  // 落ちている途中でページの幅が変わっても筒から外れず、転がし直したら、落ちかけの球は残らない
-  const disturb = () => page.evaluate(async () => {
-    const ball = document.querySelector('[data-ball]');
-    const path = document.querySelector('[data-pipe="glass"]');
-    const out = () => 'out' in ball.dataset;
-    // 筒の置き直しは描画の直前に済むので、描いた後の位置を測る
-    const painted = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-    const waitFor = async (fn) => {
-      for (const end = performance.now() + 10000; performance.now() < end; await painted()) if (fn()) return true;
-      return false;
-    };
-    const near = () => {
-      const b = ball.getBoundingClientRect();
-      const m = path.getScreenCTM();
-      const length = path.getTotalLength();
-      let best = { d: Infinity, rest: 0 };
-      for (let s = 0; s <= length; s += 3) {
-        const q = path.getPointAtLength(s).matrixTransform(m);
-        const d = Math.hypot(q.x - b.x - b.width / 2, q.y - b.y - b.height / 2);
-        if (d < best.d) best = { d, rest: length - s };
-      }
-      return best;
-    };
-    const go = document.querySelector('[data-go]');
-    scrollTo({ top: 0, behavior: 'instant' });
-    go.click();
-    if (!(await waitFor(() => !out())) || !(await waitFor(out))) return null;
-    document.body.style.width = '70%';
-    const seen = [];
-    for (let i = 0; i < 4; i++) {
-      await painted();
-      seen.push(near());
-    }
-    const falling = seen[3].rest > 80;
-    go.click();
-    await painted();
-    await painted();
-    const after = { out: out(), rest: near().rest };
-    document.body.style.width = '';
-    return { falling, worst: Math.max(...seen.map((r) => r.d)), after };
-  });
-  let shaken = await disturb();
-  // 重くて、測る前に落ちきった時だけやり直す
-  for (let i = 0; i < 3 && shaken && !shaken.falling && shaken.worst <= 4; i++) shaken = await disturb();
-  t.ok('落ちている途中でページの幅が変わっても、球は筒の中心線から 4px 以内にいる', shaken?.falling && shaken.worst <= 4, JSON.stringify(shaken));
-  t.ok('落ちている途中で転がし直すと、球は隠れて、筒の外（最初のレール）へ戻る', !shaken.after.out && shaken.after.rest < 40, JSON.stringify(shaken.after));
-  await t.until(() => 'out' in document.querySelector('[data-ball]').dataset);
-  await page.waitForTimeout(800);
-  const joints = () =>
-    page.evaluate(() => {
-      const ends = (edge) => {
-        const path = edge.querySelector('.rail--core');
-        const m = path.getScreenCTM();
-        return [0, path.getTotalLength()].map((l) => path.getPointAtLength(l).matrixTransform(m));
-      };
-      const zones = [...document.querySelectorAll('[data-zone]')];
-      return zones.slice(0, -1).map((z, i) => {
-        const tube = z.querySelector(':scope > .tube').getBoundingClientRect();
-        const c = (tube.left + tube.right) / 2;
-        const out = ends(z.querySelector('.edge'))[1];
-        const into = ends(zones[i + 1].querySelector('.edge'))[0];
-        // 口金は、筒の下端から 6px 下まである。ball は球の直径
-        const ball = document.querySelector('[data-ball]').offsetWidth;
-        return { i, rise: out.y - tube.top, sideways: Math.abs(out.x - c), clear: into.y - tube.bottom - 6, ball, off: Math.abs(into.x - c) };
-      });
-    });
-  for (const night of [false, true]) {
-    await page.evaluate((night) => {
-      document.documentElement.dataset.light = night ? 'night' : 'day';
-    }, night);
-    await page.waitForTimeout(300);
-    const label = night ? '夜' : '昼';
-    const g = await pipeNow(page);
-    pipeOk(t, `${label}・図`, g);
-    const mouth = g.line[0];
-    t.ok(`${label}・図: 筒の口は、鐘の背中に付いている`, Math.abs(mouth.x - g.goal.right) <= 10 && mouth.y > g.goal.top && mouth.y < g.goal.bottom, JSON.stringify({ mouth, goal: g.goal }));
-    const joins = await joints();
-    t.ok(`${label}・境目ごとの筒が 7 本ある`, joins.length === 7, String(joins.length));
-    for (const j of joins) {
-      t.ok(`${label}・${j.i + 1} 本目の筒は、出口のレールから始まり、次のレールの真上で、球 1 個ぶんより少し広い隙間を空けて終わる`, j.rise >= 0 && j.rise <= 30 && j.sideways <= 40 && j.off <= 2 && j.clear > j.ball + 6 && j.clear < j.ball + 24, JSON.stringify(j));
-    }
-    await t.show('[data-zone] .edge', 260);
-    await page.waitForTimeout(500);
-    await t.shot(`tube-${night ? 'night' : 'day'}`);
-    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
-    await page.waitForTimeout(300);
-    await t.shot(`hero-${night ? 'night' : 'day'}`);
-  }
-}
-
-/** 3D の模型でも、鐘の背中から筒が出る。ポインターで模型が傾いても、画面の高さが低くても離れない */
-async function pipe3d(t) {
-  const { page } = t;
-  await t.home();
-  await settled(page);
-  // まっすぐな間は壁の色が抜けるので、鐘の真ちゅう色だけを見分けられる
-  await page.locator('label:has(input[value="straight"])').click();
-  await settled(page);
-  await page.waitForTimeout(1500);
-  // しきい値（赤 − 青 > 40 の点が 6 割超）は、いまの真ちゅう色と照明が前提。three-view.ts の色や明かりを変えたら測り直す。
-  // 壁は灰色なので、真ちゅうの反射で白く飛ぶ点を除いても、管があれば半分を大きく超える
-  const brass = async (mouth) => {
-    const clip = { x: Math.round(mouth.x - 18), y: Math.round(mouth.y - 5), width: 8, height: 8 };
-    const png = (await page.screenshot({ clip })).toString('base64');
-    return page.evaluate(async (png) => {
-      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: 'image/png' }));
-      const g = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
-      g.drawImage(bitmap, 0, 0);
-      const { data } = g.getImageData(0, 0, bitmap.width, bitmap.height);
-      let gold = 0;
-      for (let i = 0; i < data.length; i += 4) if (data[i] - data[i + 2] > 40) gold++;
-      return gold / (data.length / 4);
-    }, png);
-  };
-  const { width, height } = page.viewportSize();
-  const sizes = t.touch ? [height] : [height, 680];
-  for (const h of sizes) {
-    await page.setViewportSize({ width, height: h });
-    await page.waitForTimeout(700);
-    for (const [x, y] of t.touch ? [[0, 0]] : [[width / 2, h / 2], [4, h - 4], [width - 4, 70]]) {
-      if (!t.touch) await page.mouse.move(x, y);
-      await page.waitForTimeout(1500);
-      const label = `3D・${width}×${h}・ポインター (${Math.round(x)},${Math.round(y)})`;
-      const g = await pipeNow(page);
-      pipeOk(t, label, g);
-      if (h === height && x === 4) await t.shot('joint');
-      const share = await brass(g.line[0]);
-      t.ok(`${label}: 筒の口のすぐ左に、鐘の真ちゅう色の管がある`, share > 0.6, `${Math.round(share * 100)}%`);
-    }
-  }
-  await page.setViewportSize({ width, height });
-  await page.locator('label:has(input[value="zigzag"])').click();
-  await settled(page);
-  for (const night of [false, true]) {
-    await page.evaluate((night) => {
-      document.documentElement.dataset.light = night ? 'night' : 'day';
-      document.dispatchEvent(new CustomEvent('zrg:light'));
-    }, night);
-    await page.waitForTimeout(1500);
-    await t.shot(night ? 'night' : 'day');
-  }
 }
 
 /**
@@ -1961,19 +1078,6 @@ async function phonePlace(t) {
 async function noWebgl(t) {
   const { page } = t;
   await t.home();
-  await settled(page);
-  t.ok('WebGL なしでも、図でレースができる', /早く着きました/.test(await t.text('[data-verdict]')));
-  await t.shot('race');
-  const knob = page.locator('[data-knob]').first();
-  const mine = () => page.locator('[data-svg="mine"]').getAttribute('d');
-  const before = await mine();
-  await knob.focus();
-  await page.keyboard.press('PageDown');
-  await page.waitForTimeout(300);
-  t.ok('図のレールも曲がる', (await mine()) !== before);
-  await page.locator('[data-tool="tape"]').click();
-  await t.until(() => document.querySelector('[data-svg="ghost"]').hasAttribute('d'));
-  t.ok('図でも、道具が使える', true);
   await t.show('[data-orrery]');
   await t.until(() => /描き直しを表示できません/.test(document.querySelector('[data-label]').textContent));
   t.ok('天体模型は実物の画像を出す', true);
@@ -2003,8 +1107,8 @@ async function reread(t) {
   await t.until(() => !document.querySelector('.reader a[data-past]'));
 
   const report = await page.context().newPage();
-  await report.goto(`${BASE}/#log`);
-  await report.locator('[data-report-clear]').click();
+  await report.goto(BASE);
+  await report.evaluate(() => localStorage.removeItem('zrg:found'));
   await t.until(() => document.querySelector('[data-count]').textContent === '0');
   await finish();
   await t.until(() => !document.querySelector('.reader a:not([data-past])'));
@@ -2016,7 +1120,7 @@ async function reread(t) {
 /** 記事から戻る・別のタブ・保存できない環境で、寄り道の記録が上書きされない */
 async function sync(t) {
   const { page } = t;
-  await t.home();
+  await page.goto(`${BASE}/notes/`);
   const other = await page.context().newPage();
   await other.goto(BASE);
   const stored = () => page.evaluate(() => (localStorage.getItem('zrg:found') ?? '').split(',').filter(Boolean).sort().join());
@@ -2024,26 +1128,28 @@ async function sync(t) {
   await other.evaluate(() => localStorage.setItem('zrg:found', 'note'));
   await t.until(() => document.querySelector('[data-count]').textContent === '1');
   t.ok('別のタブが書いた寄り道が、部品箱の数に反映される', true);
-  await page.locator('label:has(input[value="straight"])').click();
-  await t.until(() => (localStorage.getItem('zrg:found') ?? '').includes('straight'));
-  t.ok('その後の追加が、別のタブの記録を消さない', (await stored()) === 'note,straight', await stored());
+  await page.locator('[data-spill]').click();
+  await t.until(() => (localStorage.getItem('zrg:found') ?? '').includes('box'));
+  t.ok('その後の追加が、別のタブの記録を消さない', (await stored()) === 'box,note', await stored());
   // 戻る操作で復元された古いページ。storage イベントを受けずに、保存値だけが進んだ状態を作る
-  await page.evaluate(() => localStorage.setItem('zrg:found', 'note,straight,ruler'));
+  await page.evaluate(() => localStorage.setItem('zrg:found', 'note,box,phone'));
   await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await t.until(() => document.querySelector('[data-count]').textContent === '3');
   t.ok('pageshow で、最新の記録に表示が追いつく', true);
-  await page.evaluate(() => localStorage.setItem('zrg:found', 'note,straight,ruler,gear'));
-  await page.evaluate(() => document.querySelector('[data-gear-push]').click());
-  await page.waitForTimeout(300);
-  t.ok('追記の直前にも読み直し、古いメモリの上書きで消えない', (await stored()) === 'gear,note,ruler,straight', await stored());
+  await page.evaluate(() => localStorage.setItem('zrg:found', 'note,box,phone,btw'));
+  await page.locator('[data-shutter-close]').click();
+  await t.until(() => (localStorage.getItem('zrg:found') ?? '').includes('shutter'));
+  t.ok('追記の直前にも読み直し、古いメモリの上書きで消えない', (await stored()) === 'box,btw,note,phone,shutter', await stored());
   // 別のタブで消した記録を、こちらが復活させない
   await other.evaluate(() => localStorage.setItem('zrg:found', ''));
   await t.until(() => document.querySelector('[data-count]').textContent === '0');
-  await page.evaluate(() => document.querySelector('[data-gear-push]').click());
+  await page.keyboard.press('Escape');
+  await t.until(() => !document.querySelector('.shutter').open);
+  await page.locator('[data-spill]').click();
   await page.waitForTimeout(300);
-  t.ok('別のタブで消した記録を、復活させない', (await stored()) === 'gear', await stored());
+  t.ok('別のタブで消した記録を、復活させない', (await stored()) === 'box', await stored());
   await page.reload();
-  t.ok('再読み込みしても、記録が残る', (await t.found()).join() === 'gear');
+  t.ok('再読み込みしても、記録が残る', (await t.found()).join() === 'box');
   await other.close();
 }
 
@@ -2055,11 +1161,11 @@ async function noStorage(t) {
       throw new DOMException('quota', 'QuotaExceededError');
     };
   });
-  await t.home();
-  await page.evaluate(() => document.querySelector('[data-gear-push]').click());
+  await page.goto(`${BASE}/notes/`);
+  await page.evaluate(() => document.querySelector('[data-spill]').click());
   await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await page.waitForTimeout(300);
-  await page.evaluate(() => document.querySelector('[data-gear-push]').click());
+  await page.evaluate(() => document.querySelector('[data-spill]').click());
   await t.until(() => document.querySelector('[data-count]').textContent === '1');
   await page.waitForTimeout(1200);
   t.ok('保存できなくても、その場の記録（部品箱）は消えない', (await t.text('[data-count]')) === '1');
@@ -2076,59 +1182,25 @@ async function noStorage(t) {
       return set.call(this, key, value);
     };
   });
-  await partial.goto(BASE);
-  await partial.waitForSelector('[data-race][data-ready="svg"]', { timeout: 25000 });
+  await partial.goto(`${BASE}/notes/`);
   const shown = () => partial.evaluate(() => document.querySelector('[data-count]').textContent);
-  await partial.evaluate(() => document.querySelector('[data-gear-push]').click());
+  await partial.evaluate(() => document.querySelector('[data-spill]').click());
   await partial.waitForFunction(() => document.querySelector('[data-count]').textContent === '1', null, { timeout: 8000 });
-  await partial.locator('label:has(input[value="straight"])').click();
+  await partial.locator('[data-shutter-close]').click();
   await partial.waitForFunction(() => document.querySelector('[data-count]').textContent === '2', null, { timeout: 8000 });
   await partial.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await partial.evaluate(() => dispatchEvent(new StorageEvent('storage', { key: 'zrg:found' })));
   await partial.waitForTimeout(600);
-  t.ok('記録の書き込みだけ失敗しても、歯車→まっすぐ→pageshow・storage の後に 2 件が残る', (await shown()) === '2' && (await partial.evaluate(() => localStorage.getItem('zrg:found'))) === null, await shown());
-  const listed = await partial.evaluate(() => document.querySelectorAll('.report__list li:not([hidden]) [data-done]:not([hidden])').length);
-  t.ok('日報の「見つけた寄り道」も 2 件のまま', listed === 2, String(listed));
+  t.ok('記録の書き込みだけ失敗しても、箱→シャッター→pageshow・storage の後に 2 件が残る', (await shown()) === '2' && (await partial.evaluate(() => localStorage.getItem('zrg:found'))) === null, await shown());
   // 保存できるようになった後の同期で、メモリ内の 2 件を書き込む
   await partial.evaluate(() => {
     window.__foundFails = false;
     dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
   });
   await partial.waitForTimeout(300);
-  t.ok('保存できるようになったら、次の同期で未保存の 2 件を書き込む', (await partial.evaluate(() => (localStorage.getItem('zrg:found') ?? '').split(',').sort().join())) === 'gear,straight' && (await shown()) === '2');
+  t.ok('保存できるようになったら、次の同期で未保存の 2 件を書き込む', (await partial.evaluate(() => (localStorage.getItem('zrg:found') ?? '').split(',').sort().join())) === 'box,shutter' && (await shown()) === '2');
   t.ok('部分的な保存失敗でもページ例外は出ない', partialProblems.length === 0, partialProblems.join());
   await partial.close();
-}
-
-/** タブを離れたら転がる音を止め、非表示の間は鳴らし直さない */
-async function soundStops(t) {
-  const { page } = t;
-  await page.addInitScript(probes);
-  await page.addInitScript(() => localStorage.setItem('zrg:sound', 'on'));
-  await t.home();
-  await page.locator('[data-slow]').check();
-  await page.locator('[data-go]').click();
-  await t.until(() => window.__probe.loops.start >= 1, null, 20000);
-  t.ok('音をオンにして転がすと、転がる音が鳴る', true);
-  const hide = (hidden) =>
-    page.evaluate((hidden) => {
-      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
-      document.dispatchEvent(new Event('visibilitychange'));
-    }, hidden);
-  const loops = () => page.evaluate(() => ({ ...window.__probe.loops }));
-  await hide(true);
-  await page.waitForTimeout(400);
-  const stopped = await loops();
-  t.ok('タブを離れると、転がる音を止める', stopped.stop >= 1 && stopped.stop === stopped.start, JSON.stringify(stopped));
-  await page.waitForTimeout(900);
-  t.ok('非表示の間は、音を作り直さない', (await loops()).start === stopped.start, JSON.stringify(await loops()));
-  await hide(false);
-  await t.until((n) => window.__probe.loops.start > n, stopped.start, 8000);
-  t.ok('戻ってくると、進行中の操作だけで音が再開する', true);
-  const before = await loops();
-  await page.evaluate(() => dispatchEvent(new Event('pagehide')));
-  await page.waitForTimeout(300);
-  t.ok('pagehide でも、転がる音を止める', (await loops()).stop > before.stop);
 }
 
 /** 天体模型の初期化が途中で失敗しても、実画像とコマンド更新が使える */
@@ -2200,192 +1272,10 @@ async function glyphFont(t) {
   t.expect('差し止めた簡体字フォントの読み込み失敗', /^error: Failed to load resource: net::ERR_FAILED @ \S*\/_astro\/noto-sans-sc-subset\.[\w-]+\.woff2$/);
 }
 
-/** 見出しの文字と案内の副文に、つまみ（上下の矢印まで）と青線が掛かっている数を返す。SVG 表示の時だけ線も測る */
-const headHits = (page) =>
-  page.evaluate(() => {
-    const pad = 4;
-    const texts = [...document.querySelectorAll('.race__head .letters i, .race__head p')].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
-    const cross = (b) => texts.some((r) => b.r > r.left - pad && b.l < r.right + pad && b.b > r.top - pad && b.t < r.bottom + pad);
-    const knobs = [];
-    document.querySelectorAll('[data-knob]').forEach((k, i) => {
-      const c = k.getBoundingClientRect();
-      const x = c.x + c.width / 2;
-      const y = c.y + c.height / 2;
-      if (cross({ l: x - 14, r: x + 14, t: y - 28, b: y + 28 })) knobs.push(i + 1);
-    });
-    let rail = 0;
-    const path = document.querySelector('[data-svg="mine"]');
-    if (path && getComputedStyle(path.closest('svg')).opacity !== '0') {
-      const m = path.getScreenCTM();
-      const total = path.getTotalLength();
-      for (let d = 0; d <= total; d += 3) {
-        const q = path.getPointAtLength(d);
-        const x = m.a * q.x + m.c * q.y + m.e;
-        const y = m.b * q.x + m.d * q.y + m.f;
-        if (cross({ l: x - 3, r: x + 3, t: y - 3, b: y + 3 })) rail++;
-      }
-    }
-    const stage = document.querySelector('[data-stage]').getBoundingClientRect();
-    const low = Math.max(...texts.map((r) => r.bottom));
-    return { knobs, rail, textBottom: Math.round(low), stageTop: Math.round(stage.top), texts: texts.length };
-  });
-
-/** 副文・昼夜・各プリセットで、つまみの矢印が文に重ならない。右端を上限にして再読込しても、見出し・副文と青線・つまみが分かれている */
-async function raceLayout(t) {
-  const { page } = t;
-  await t.home();
-  const wide = page.viewportSize().width >= 760;
-  const covered = () =>
-    page.evaluate(() => {
-      // 副文（p）だけを対象にする。上限まで上げた矢印が大見出しに掛かるのは、見出しが 3D の上に重なる設計のため
-      const head = [...document.querySelectorAll('.race__head p')].map((e) => e.getBoundingClientRect());
-      const hits = [];
-      document.querySelectorAll('[data-knob]').forEach((k, i) => {
-        const c = k.getBoundingClientRect();
-        const x = c.x + c.width / 2;
-        const y = c.y + c.height / 2;
-        // 上下の矢印まで含めた範囲
-        const box = { l: x - 12, r: x + 12, t: y - 32, b: y + 32 };
-        if (head.some((h) => box.r > h.left && box.l < h.right && box.b > h.top && box.t < h.bottom)) hits.push(i + 1);
-      });
-      return hits;
-    });
-  for (const night of [false, true]) {
-    await page.evaluate((night) => {
-      document.documentElement.dataset.light = night ? 'night' : 'day';
-    }, night);
-    for (const preset of ['straight', 'zigzag', 'dive', 'cycloid']) {
-      await page.locator(`label:has(input[value="${preset}"])`).click();
-      await page.waitForTimeout(700);
-      const hits = await covered();
-      if (wide) t.ok(`${night ? '夜' : '昼'}・${preset}: 矢印が副文に重ならない`, hits.length === 0, hits.join());
-    }
-    // 右端のつまみを上限まで上げる
-    const knob = page.locator('[data-knob]').nth(3);
-    await knob.focus();
-    await page.keyboard.press('End');
-    await page.waitForTimeout(700);
-    if (wide) t.ok(`${night ? '夜' : '昼'}・右端のつまみが上限でも、矢印が副文に重ならない`, (await covered()).length === 0, (await covered()).join());
-    // 上限を保存して再読込しても、見出しの文字・副文と、つまみ・青線が重ならない
-    await page.waitForTimeout(500);
-    for (const when of ['上限にした直後', '保存して再読込した後']) {
-      if (when === '保存して再読込した後') {
-        await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
-        await page.reload();
-        await page.waitForSelector('[data-race][data-ready="svg"]', { timeout: 25000 });
-        await page.evaluate((night) => {
-          document.documentElement.dataset.light = night ? 'night' : 'day';
-        }, night);
-        await page.waitForTimeout(700);
-        t.ok(`${night ? '夜' : '昼'}・再読込しても右端のつまみは上限 150cm のまま`, (await page.locator('[data-knob]').nth(3).getAttribute('aria-valuenow')) === '150');
-      }
-      const hit = await headHits(page);
-      t.ok(
-        `${night ? '夜' : '昼'}・右端が上限（${when}）: 大見出し・副文と、つまみ・青線が重ならない`,
-        hit.texts >= 10 && hit.knobs.length === 0 && hit.rail === 0 && hit.textBottom <= hit.stageTop + 1,
-        JSON.stringify(hit),
-      );
-    }
-  }
-  await t.shot('race-layout');
-  const under = await page.evaluate(() => getComputedStyle(document.querySelector('.s-straight-under')).stroke);
-  t.ok('白い直線の下に、暗色の下線がある', /rgb\(22, 24, 27\)/.test(under), under);
-  await t.noOverflow('レース');
-}
-
-/**
- * 3D の模型で、低い位置のつまみがほかの操作部（道具の札・操作パネル）に隠れない。
- * 「急降下」・左端 50 cm・各つまみの下限 6 cm を保存して再読込しても、
- * 昼夜どちらでも、赤いつまみの中心に対応するボタンがあり、そこから上へ引き直せる
- */
-async function raceLow(t) {
-  const { page } = t;
-  const scenarios = {
-    急降下: [0.4, 0.12, 0.08, 0.12],
-    左端50cm: [0.5, 0.12, 0.08, 0.12],
-    '1番目が下限6cm': [0.06, 0.12, 0.08, 0.12],
-    '2番目が下限6cm': [0.4, 0.06, 0.08, 0.12],
-    '3番目が下限6cm': [0.4, 0.12, 0.06, 0.12],
-    '4番目が下限6cm': [0.4, 0.12, 0.08, 0.06],
-  };
-  await t.home();
-  // 実際の操作で保存されることも確かめる（急降下から、2 番目を Home で下限へ）
-  await page.locator('label:has(input[value="dive"])').click();
-  await page.locator('[data-knob]').nth(1).focus();
-  await page.keyboard.press('Home');
-  await page.waitForTimeout(700);
-  await page.reload();
-  await page.waitForSelector('[data-race][data-ready="3d"]', { timeout: 25000 });
-  t.ok('操作で下限 6 cm にして再読込しても、2 番目は 6 cm のまま', (await page.locator('[data-knob]').nth(1).getAttribute('aria-valuenow')) === '6');
-
-  const probe = () =>
-    page.evaluate(() => {
-      const panel = document.querySelector('.race__panel').getBoundingClientRect();
-      const tags = [...document.querySelectorAll('.race__tools .tag')].map((e) => ({ name: e.textContent.trim(), r: e.getBoundingClientRect() }));
-      const out = [];
-      document.querySelectorAll('[data-knob]').forEach((k, i) => {
-        const c = k.getBoundingClientRect();
-        const x = c.x + c.width / 2;
-        const y = c.y + c.height / 2;
-        // 赤い輪と上下の矢印まで含めた範囲
-        const box = { l: x - 16, r: x + 16, t: y - 32, b: y + 32 };
-        const hit = document.elementFromPoint(x, y);
-        const over = tags.filter((g) => box.r > g.r.left && box.l < g.r.right && box.b > g.r.top && box.t < g.r.bottom).map((g) => g.name);
-        out.push({
-          i: i + 1,
-          x: Math.round(x),
-          y: Math.round(y),
-          hit: hit === k || k.contains(hit),
-          over,
-          panel: box.b > panel.top,
-          value: Number(k.getAttribute('aria-valuenow')),
-        });
-      });
-      return out;
-    });
-
-  for (const [name, knobs] of Object.entries(scenarios)) {
-    await page.evaluate((v) => localStorage.setItem('zrg:knobs', v.map((n) => n.toFixed(3)).join()), knobs);
-    await page.reload();
-    await page.waitForSelector('[data-race][data-ready="3d"]', { timeout: 25000 });
-    for (const light of ['day', 'night']) {
-      await page.evaluate((light) => {
-        document.documentElement.dataset.light = light;
-        document.dispatchEvent(new CustomEvent('zrg:light'));
-      }, light);
-      // ポインターの傾きで投影が少し動くので、両端と中央で測る
-      const w = page.viewportSize().width;
-      const h = page.viewportSize().height;
-      for (const [px, py] of [[w / 2, h / 2], [4, h - 4], [w - 4, 4]]) {
-        await page.mouse.move(px, py);
-        await page.waitForTimeout(900);
-        const rows = await probe();
-        const bad = rows.filter((r) => !r.hit || r.over.length || r.panel);
-        t.ok(`${name}・${light === 'day' ? '昼' : '夜'}・ポインター (${Math.round(px)},${Math.round(py)}): つまみが札・パネルに隠れない`, bad.length === 0, JSON.stringify(bad));
-      }
-      await page.mouse.move(w / 2, h / 2);
-      await page.waitForTimeout(900);
-    }
-    // 中心から上へ引き直せる（下限のものは 1 つずつ）
-    await page.evaluate(() => (document.documentElement.dataset.light = 'day'));
-    const rows = await probe();
-    for (const r of rows) {
-      if (name.includes('番目') && r.i !== Number(name[0])) continue;
-      const knob = page.locator('[data-knob]').nth(r.i - 1);
-      const was = Number(await knob.getAttribute('aria-valuenow'));
-      await t.drag(line({ x: r.x, y: r.y }, { x: r.x, y: r.y - 60 }));
-      const now = Number(await knob.getAttribute('aria-valuenow'));
-      t.ok(`${name}: ${r.i} 番目の中心から上へ引き直せる`, now > was + 5, `${was}cm → ${now}cm`);
-      await page.waitForTimeout(150);
-    }
-  }
-  await t.noOverflow('レース');
-}
-
 /** 狭い画面の記事では、部品箱が本文の文字に掛からない（掛かる間は箱がしまう） */
 async function articleBox(t) {
   const { page } = t;
-  await page.addInitScript(() => localStorage.setItem('zrg:found', 'straight'));
+  await page.addInitScript(() => localStorage.setItem('zrg:found', 'rail'));
   for (const id of ['detour-race', 'about-this-site']) {
     await page.goto(`${BASE}/notes/${id}/`);
     await page.waitForTimeout(800);
@@ -2421,7 +1311,7 @@ async function noScript(t) {
   const { page } = t;
   await page.goto(BASE);
   const shown = await page.locator('h1, h2:not(.sr):not(#shutter-title), h3, .work__text p, .notes a').evaluateAll((els) =>
-    els.filter((e) => !e.closest('dialog, [hidden], .report__grid') && !e.getClientRects().length).map((e) => e.textContent.trim().slice(0, 20)),
+    els.filter((e) => !e.closest('dialog, [hidden]') && !e.getClientRects().length).map((e) => e.textContent.trim().slice(0, 20)),
   );
   t.ok('見出しと本文がすべて見える', shown.length === 0, shown.join(' | '));
   await t.noOverflow('スクリプトなし');
@@ -2447,7 +1337,6 @@ async function noScript(t) {
       .map((a) => a.getAttribute('href')),
   );
   t.ok('見えているページ内リンクの行き先が、すべて表示されている', dead.length === 0, dead.join());
-  t.ok('「折れ尺を曲げる」は、通常の文として日報の一覧に残る', (await page.locator('.report__list li', { hasText: '折れ尺を曲げる' }).first().innerText()).includes('折れ尺を曲げる') && (await page.locator('.report__list a[href="/#ruler"]').evaluateAll((l) => l.filter((a) => a.getClientRects().length).length)) === 0);
   const stops = new Set();
   for (let i = 0; i < 40; i++) {
     await page.keyboard.press('Tab');
@@ -2463,8 +1352,6 @@ async function noScript(t) {
 async function speed(t) {
   const { page } = t;
   await t.home();
-  await settled(page);
-  await t.show('#ruler');
   await page.waitForTimeout(5000);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
@@ -2513,7 +1400,7 @@ async function layout(t) {
   );
   t.ok('文字とボタンがはみ出していない', cut.length === 0, cut.join(' | '));
   const small = await page.evaluate(() =>
-    [...document.querySelectorAll('button, .button, .header a, .footer a, .check, .switch, .report__list a:not([hidden])')]
+    [...document.querySelectorAll('button, .button, .header a, .footer a, .check, .switch')]
       .filter((e) => e.getClientRects().length && !e.closest('dialog'))
       .filter((e) => e.getBoundingClientRect().height < 43.5)
       .map((e) => `${e.className}:${e.textContent.trim().slice(0, 16)}`),
@@ -2538,7 +1425,7 @@ async function layout(t) {
       };
       const bad = [];
       for (const e of document.querySelectorAll('h1, h2, h3, p, li, a, b, small, span, dt, dd, label, legend, button, time, output, code')) {
-        if (e.closest('dialog, .sr, .phone__app, .phone__out, [aria-hidden="true"]:not(.letters__row), [hidden], .race__head, .toast, noscript')) continue;
+        if (e.closest('dialog, .sr, .phone__app, .phone__out, [aria-hidden="true"]:not(.letters__row), [hidden], .toast, noscript')) continue;
         if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || !e.getClientRects().length) continue;
         const layers = [];
         for (let p = e; p; p = p.parentElement) layers.unshift(rgb(getComputedStyle(p).backgroundColor));
@@ -2584,9 +1471,8 @@ async function layout(t) {
 
 async function night(t) {
   await t.home();
-  await settled(t.page);
-  await t.shot('race');
-  for (const [name, selector] of Object.entries({ about: '#about', gears: '#gears', phone: '#work-dsh-mobile-ui', btw: '#work-dsh-btw-local', glyphs: '#work-dsh-font-ja', notes: '#notes', links: '#links', log: '#log' })) {
+  await t.shot('board');
+  for (const [name, selector] of Object.entries({ phone: '#work-dsh-mobile-ui', btw: '#work-dsh-btw-local', glyphs: '#work-dsh-font-ja', notes: '#notes', links: '#links' })) {
     await t.show(selector, 0);
     await t.page.waitForTimeout(900);
     await t.shot(name);
@@ -2595,31 +1481,17 @@ async function night(t) {
 
 const jobs = [];
 for (const [name, size] of Object.entries(sizes)) {
-  for (const [part, run] of Object.entries({ race, raceKeys, tools, journey, ruler, shutter, spill, orrery, plugins, report, pages, layout, tubes: (t) => tubes(t), dropFit, bottom, phonePlace })) {
-    // 3D に関わらない組では、時間のかかるソフトウェア描画を省く
-    const webgl = ['race', 'raceKeys', 'tools', 'orrery', 'shutter'].includes(part);
+  for (const [part, run] of Object.entries({ sign, shutter, spill, orrery, plugins, pages, layout, dropFit, bottom, phonePlace })) {
+    const webgl = ['orrery', 'shutter'].includes(part);
     jobs.push([`${name}-${part}`, { ...size, webgl }, (t) => run(t, size.touch)]);
   }
   jobs.push([`${name}-night`, { ...size, webgl: false, night: true }, night]);
 }
-for (const [name, size] of Object.entries(sizes)) jobs.push([`${name}-pipe3d`, { ...size }, pipe3d]);
-for (const name of ['pc1440', 'pc1024']) jobs.push([`${name}-raceLow`, { ...sizes[name] }, raceLow]);
-for (const [name, size] of Object.entries(sizes)) {
-  jobs.push([`${name}-raceLayout`, { ...size, webgl: false }, raceLayout]);
-}
-jobs.push(['sp390-rulerRotate', { ...sizes.sp390, webgl: false }, rulerRotate]);
-jobs.push(['sp390-rulerRotateCalm', { ...sizes.sp390, webgl: false, calm: true }, rulerRotate]);
-jobs.push(['sp390-rulerEdge', { ...sizes.sp390, webgl: false, calm: true }, rulerEdge]);
-jobs.push(['sp390-rulerRestore', { ...sizes.sp390, webgl: false, calm: true }, rulerRestore]);
-jobs.push(['sp390-rulerRestoreAnimated', { ...sizes.sp390, webgl: false, calm: true }, (t) => rulerRestore(t, true)]);
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
-jobs.push(['pc1440-wideTubes', { ...sizes.pc1440, webgl: false }, (t) => tubes(t, true)]);
 jobs.push(['pc1440-railMeasure', { ...sizes.pc1440, calm: true, webgl: false }, railMeasure]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);
 jobs.push(['pc1440-reread', { ...sizes.pc1440, calm: true, webgl: false }, reread]);
-jobs.push(['pc1440-raceBest', { ...sizes.pc1440, webgl: false, calm: true }, raceBest]);
 jobs.push(['pc1440-noStorage', { ...sizes.pc1440, webgl: false }, noStorage]);
-jobs.push(['pc1440-soundStops', { ...sizes.pc1440, webgl: false }, soundStops]);
 jobs.push(['pc1440-glyphFont', { ...sizes.pc1440, webgl: false }, glyphFont]);
 for (const kind of ['compile', 'link', 'framebuffer']) jobs.push([`pc1440-orreryFail-${kind}`, { ...sizes.pc1440 }, orreryFails(kind)]);
 jobs.push(['calm1440', { ...sizes.pc1440, calm: true }, calm]);
