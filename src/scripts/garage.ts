@@ -4,7 +4,7 @@ import { pulseGate } from '../lib/pulse.ts';
 import { detourById, detours, type DetourId } from '../lib/detours.ts';
 import { detour, KNOB_X, MAX_Y, MIN_Y, presets, trackFromKnobs, type Track } from '../lib/track.ts';
 import { isCalm, recall, storable, store } from './env.ts';
-import { pull, run, type Spring } from './ticker.ts';
+import { halt, pull, run, type Spring } from './ticker.ts';
 
 interface Events {
   board: typeof board;
@@ -168,13 +168,22 @@ export function log(text: string) {
 // --- 天体模型とスクロールが同じ回転を分け合う ---
 let turned = 0;
 let spin = 0;
+let engaged = false;
 export const gears = {
   get turned() {
     return turned;
   },
+  // 見本を閉じたら慣性も止め、スクロールで回転を再開しない。
+  setActive(active: boolean) {
+    engaged = active;
+    if (!active) {
+      spin = 0;
+      halt(rotate);
+    }
+  },
   /** 回転/秒 の勢いを足す */
   push(speed: number) {
-    if (isCalm()) return;
+    if (!engaged || isCalm()) return;
     spin = Math.max(-1.6, Math.min(1.6, spin + speed));
     run(rotate);
   },

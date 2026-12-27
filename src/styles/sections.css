@@ -36,75 +36,88 @@ input[type='text'] {
 
 /* --- Work --- */
 .work .head {
-  margin-bottom: clamp(40px, 5vw, 80px);
-}
-.work__title h3 {
-  font-size: clamp(2.5rem, 6.6vw, 6.4rem);
-  line-height: 1.05;
-}
-.work__title p {
-  margin-top: 14px;
-  font-size: clamp(1.125rem, 1.7vw, 1.5rem);
-  font-weight: 600;
-  line-height: 1.6;
+  margin-bottom: clamp(24px, 3vw, 48px);
 }
 .work__body {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: 32px clamp(32px, 5vw, 80px);
-  align-items: start;
-  margin-top: clamp(24px, 3vw, 44px);
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 22px 40px;
 }
-.work[data-lane='left'] .work__body {
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+.work__title h3 {
+  font-size: clamp(2.25rem, 4.4vw, 4rem);
+  line-height: 1.08;
 }
-.work[data-lane='left'] .work__bench {
-  order: 1;
+.work--featured h3 {
+  font-size: clamp(2.75rem, 5.6vw, 5.5rem);
 }
-.work__title .badge {
-  display: inline-block;
-  margin-left: 0.6em;
-  padding: 0.05em 0.7em;
-  border: 1.5px solid currentcolor;
-  border-radius: 999px;
-  font-size: 0.75em;
-  font-weight: 700;
-  line-height: 1.6;
-  vertical-align: 0.15em;
-  white-space: nowrap;
-}
-.work__title .badge--archived {
-  border-style: dashed;
-}
-.work__status {
-  margin-bottom: 14px;
-  padding-left: 14px;
-  border-left: 3px solid currentcolor;
-  font-size: 0.9375rem;
+.work__title p {
+  margin-top: 16px;
+  font-size: clamp(1rem, 1.4vw, 1.25rem);
   font-weight: 600;
-  line-height: 1.7;
-}
-.work__text ul {
-  margin: 16px 0;
-  padding-left: 1.2em;
-}
-.work__text li + li {
-  margin-top: 4px;
-}
-.work__text dl {
-  margin: 0 0 28px;
-  border-top: 1px solid var(--line);
-}
-.work__text dl div {
-  display: grid;
-  grid-template-columns: 7em minmax(0, 1fr);
-  padding: 7px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 0.9375rem;
   line-height: 1.6;
 }
-.work__text dt {
-  color: var(--soft);
+.work__tags,
+.work__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.work__tags {
+  gap: 6px;
+  margin-top: 14px;
+  list-style: none;
+}
+.work__tags li {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 9px;
+  font: 400 0.875rem/1.5 var(--mono);
+}
+.work__actions {
+  gap: 16px 28px;
+}
+.work__actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-weight: 600;
+}
+.work__actions button [aria-hidden]::after {
+  content: '+';
+  margin-left: 12px;
+  font: 400 1.4rem/1 var(--mono);
+}
+.work__actions button[aria-expanded='true'] [aria-hidden]::after {
+  content: '−';
+}
+.work__bench {
+  grid-column: 1 / -1;
+  width: min(100%, 720px);
+  margin: 14px auto 0;
+}
+/* 説明と見本を並べる 2 カラム表示は Orrery 付きの注目枠専用。ほかの作品を featured にしても適用しない。 */
+.work--orrery .work__body {
+  grid-template-columns: 5fr 7fr;
+  grid-template-rows: auto 1fr;
+  align-items: start;
+}
+.orrery {
+  grid-area: 1 / 2 / 3 / 3;
+}
+#notes-title,
+#links-title {
+  margin-bottom: 24px;
+  font-size: clamp(3rem, 6vw, 6rem);
+}
+#notes h3 {
+  margin-bottom: 24px;
+  font: 600 clamp(1.25rem, 2vw, 2rem)/1.6 var(--body);
+}
+#notes h3 a {
+  display: inline-block;
+  min-height: 44px;
 }
 .bench__note {
   margin-top: 14px;
@@ -119,11 +132,13 @@ input[type='text'] {
   overflow: hidden;
   border-radius: 6px;
   aspect-ratio: 16 / 9;
-  cursor: grab;
-  touch-action: pan-y;
   user-select: none;
 }
-.orrery__view:active {
+.orrery[data-live]:not([data-real-on]) .orrery__view {
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+}
+.orrery[data-live]:not([data-real-on]) .orrery__view:active {
   cursor: grabbing;
 }
 .orrery__view img,
@@ -858,8 +873,7 @@ html[data-light="night"] .orrery__view img[data-real-night] {
     rotate: 3deg;
   }
 }
-.links span,
-.links small {
+.links span {
   font-size: 1rem;
   font-weight: 600;
 }
@@ -1135,11 +1149,12 @@ html:has(.shutter:modal) {
 }
 @media (max-width: 860px) {
   .work__body,
-  .work[data-lane='left'] .work__body {
+  .work--orrery .work__body {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
   }
-  .work[data-lane='left'] .work__bench {
-    order: 0;
+  .orrery {
+    grid-area: auto;
   }
 }
 @media (max-width: 760px) {
