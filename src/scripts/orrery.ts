@@ -414,7 +414,7 @@ export function start(root: HTMLElement) {
     turnTo(from.frame + ((e.clientX - from.x) / viewBox.clientWidth) * 180);
     if (Math.round(frame) % 6 === 0) click();
   });
-  const drop = (e: PointerEvent) => {
+  viewBox.addEventListener('pointerup', (e) => {
     if (!from) return;
     // 止めてから離した時は、はじいたことにしない
     if (!isCalm() && e.timeStamp - from.time < 80) gears.push(from.speed * 1.5);
@@ -423,9 +423,10 @@ export function start(root: HTMLElement) {
       log('天体模型を回した');
     }
     from = null;
-  };
-  viewBox.addEventListener('pointerup', drop);
-  viewBox.addEventListener('pointercancel', drop);
+  });
+  viewBox.addEventListener('pointercancel', () => {
+    from = null;
+  });
 
   canvas.addEventListener('webglcontextlost', () => {
     real.checked = true;
