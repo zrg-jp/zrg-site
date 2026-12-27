@@ -1510,12 +1510,21 @@ async function calm(t) {
   // 動きを減らす設定でも、歯車は押すだけで回り、寄り道が記録される
   await t.show('#gears', 0);
   const angles = () => page.locator('[data-gear]').evaluateAll((g) => g.map((x) => Number(x.getAttribute('transform').match(/rotate\((-?[\d.]+)/)[1])));
+  const start = await angles();
+  const center = page.locator('[data-gear="1"]');
+  if (t.touch) await center.tap();
+  else await center.click();
   const a0 = await angles();
+  await t.shot('gears-tap');
+  t.ok('本体を押すと歯車の寄り道が記録される', (await t.found()).includes('gear'));
+  t.ok('動きを減らしていても、本体を押すと歯車が回る', a0.every((v, i) => Math.abs(v - start[i]) > 3), `${start[1]}° → ${a0[1]}°`);
+  assert.deepEqual(await angles(), a0, '押した後に惰性で回らない');
   await page.locator('[data-gear-push]').click();
   await page.waitForTimeout(300);
   const a1 = await angles();
   t.ok('動きを減らしていても、ボタンで歯車の角度が変わる', a1.some((v, i) => Math.abs(v - a0[i]) > 3), a1.join());
-  t.ok('寄り道「歯車」が記録される', (await t.found()).includes('gear'));
+  t.ok('本体とボタンのひと押しで同じだけ回る', a1.every((v, i) => Math.abs(v - a0[i] - (a0[i] - start[i])) < 0.02));
+  t.ok('寄り道「歯車」は 1 件だけ記録される', (await t.found()).filter((id) => id === 'gear').length === 1);
   await page.locator('[data-shutter-close]').click();
   await page.waitForTimeout(150);
   t.ok('シャッターは動かずに切り替わる', (await page.locator('.shutter__door').boundingBox()).y === 0);
