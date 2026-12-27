@@ -62,6 +62,7 @@
 /* 押す所に重なる間は、中の猫ごと画面の下へしまう */
 .cat-bed[data-shy],
 .cat-lip[data-shy] {
+  pointer-events: none;
   translate: 0 130px;
   visibility: hidden;
   transition:

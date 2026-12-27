@@ -3224,6 +3224,29 @@ async function catRoam(t) {
   t.ok('空白のドラッグでは、毛糸玉を運ばない', !(await cat.modes(page)).includes('drag'), (await cat.modes(page)).join());
 }
 
+async function catLinks(t) {
+  const { page, touch } = t;
+  await page.goto(`${BASE}/notes/`);
+  await page.evaluate(() => document.fonts.ready);
+  const link = page.locator(touch ? '[data-note] a' : 'footer a[href="/#about"]').last();
+  const href = await link.getAttribute('href');
+  // 記事は見出しの外もリンク。寝床と重なる行の上部を実際にタップする。
+  const { x, y } = await link.evaluate((a) => {
+    const bed = document.querySelector('[data-cat-bed]');
+    const row = a.closest('[data-note]');
+    const r = (row ?? a).getBoundingClientRect();
+    const y = bed.offsetTop + bed.offsetHeight / 2;
+    scrollBy({ top: r.top + (row ? 80 : r.height / 2) - y, behavior: 'instant' });
+    return { x: r.left + 24, y };
+  });
+  await page.waitForTimeout(600);
+  if (touch) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await page.waitForURL(BASE + href);
+  const saved = await page.evaluate(() => localStorage.getItem('zrg:cat'));
+  t.ok('リンク先へ移動しても猫は寝たまま', (await cat.mode(page)) === 'sleep' && saved === 'asleep');
+}
+
 /** 画面の高さ（スマホのアドレスバー）が変わっても、寝床と猫が離れない。記事の本文では、寝床を隠さない */
 async function catViewport(t) {
   const { page } = t;
@@ -3266,15 +3289,24 @@ async function catViewport(t) {
   await page.goto(`${BASE}/notes/about-this-site/`);
   await page.waitForTimeout(1200);
   const total = await page.evaluate(() => document.documentElement.scrollHeight);
-  let hidden = 0;
+  let prose = 0;
   let steps = 0;
   for (let y = 0; y < total - 800; y += 200) {
     await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y);
     await page.waitForTimeout(350);
     steps++;
-    if (await page.evaluate(() => document.querySelector('[data-cat-bed]').hasAttribute('data-shy'))) hidden++;
+    const { hidden, link } = await page.evaluate(() => {
+      const bed = document.querySelector('[data-cat-bed]');
+      const link = [...document.querySelectorAll('main a[href], footer a[href]')].some((a) => {
+        const r = a.getBoundingClientRect();
+        return r.left < bed.offsetLeft + bed.offsetWidth && r.right > bed.offsetLeft && r.top < bed.offsetTop + bed.offsetHeight && r.bottom > bed.offsetTop;
+      });
+      return { hidden: bed.hasAttribute('data-shy'), link };
+    });
+    t.ok(`記事ではリンクと重なる時だけ寝床を隠す（${y}px）`, hidden === link);
+    if (!link) prose++;
   }
-  t.ok('記事の本文を読み進めても、寝床と猫は、本文に重なっただけでは隠れない', steps >= 4 && hidden === 0, `${hidden}/${steps}`);
+  t.ok('本文だけの位置とリンクに重なる位置の両方を通る', prose >= 4 && prose < steps, `${prose}/${steps}`);
 }
 
 /** スクロール中にアドレスバーが動き、resize が来ないまま寝床と操作部の重なりが変わる。 */
@@ -3516,6 +3548,8 @@ jobs.push(['pc1440-catScroll', { ...sizes.pc1440, webgl: false }, catScroll]);
 jobs.push(['sp390-cat', { ...sizes.sp390, webgl: false }, catTouch]);
 jobs.push(['sp390-catRoam', { ...sizes.sp390, webgl: false }, catRoam]);
 jobs.push(['sp390-catViewport', { ...sizes.sp390, webgl: false }, catViewport]);
+jobs.push(['sp390-catLinks', { ...sizes.sp390, height: 620, webgl: false }, catLinks]);
+jobs.push(['pc725-catLinks', { width: 725, height: 841, webgl: false }, catLinks]);
 jobs.push(['sp390-catToolbar', { ...sizes.sp390, webgl: false }, catToolbar]);
 jobs.push(['sp390-catIos', { ...sizes.sp390, webgl: false }, catIos]);
 jobs.push(['pc1440-catWarp', { ...sizes.pc1440, webgl: false }, catWarp]);
