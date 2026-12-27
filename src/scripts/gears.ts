@@ -35,6 +35,16 @@ const angleAt = (e: PointerEvent, i: number) => {
   return Math.atan2(y, x) / (Math.PI * 2);
 };
 
+// 歯車に触れた指は、スクロールに取られない。touch-action は、Chromium では SVG の内側の要素に効かず、外側の <svg> に付けると歯車以外の所でもスクロールできなくなる。
+// 取られると、縦へ動いた時点で pointercancel が来て、歯車も、付き合っている猫も止まる。歯車から始まった指だけ、touchstart で止める
+svg.addEventListener(
+  'touchstart',
+  (e) => {
+    if (e.target instanceof Element && e.target.closest('[data-gear]')) e.preventDefault();
+  },
+  { passive: false },
+);
+
 parts.forEach((g, i) => {
   g.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;

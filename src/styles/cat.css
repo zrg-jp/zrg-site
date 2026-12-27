@@ -1,0 +1,289 @@
+/* --- 寝床の猫。寝床は画面の左下に固定し、起きた猫は fixed のまま画面を歩く --- */
+:root {
+  --cat-fur: #fffdf7;
+  --cat-shade: #dfe2e6;
+  --cat-ginger: #f39a2e;
+  --cat-dark: #474c55;
+  --cat-ink: #16181b;
+  --cat-pink: #f0897b;
+  --cat-eye: #16181b;
+  --cat-pupil: #16181b;
+  --cat-glint: #fff;
+  --cat-bell: #d93620;
+  --cat-yarn: #f2719a;
+  --cat-yarn-shade: #b93a68;
+  --cat-steel: #c3ccd4;
+  --cat-steel-shade: #7d8a96;
+  --cat-floor: rgb(10 14 20 / 0.22);
+  --cat-z: #16181b;
+  --bed-w: 108px;
+  --bed-tyre: #3a4048;
+  --bed-top: #59616b;
+  --bed-tread: #8d979e;
+  --bed-hole: #23272c;
+  --bed-cushion: #d93620;
+}
+:root[data-light='night'] {
+  --cat-fur: #dfe6f5;
+  --cat-shade: #a9b5cf;
+  --cat-ginger: #d98a3a;
+  --cat-dark: #56607a;
+  --cat-ink: #0a0d13;
+  --cat-pink: #d9837c;
+  --cat-eye: #ffd36a;
+  --cat-pupil: #1a1408;
+  --cat-bell: #ff5a40;
+  --cat-yarn: #d9719a;
+  --cat-yarn-shade: #873a62;
+  --cat-steel: #a3b1c6;
+  --cat-steel-shade: #5f6d85;
+  --cat-floor: rgb(0 0 0 / 0.45);
+  --cat-z: #d4e1ff;
+  --bed-tyre: #2c343f;
+  --bed-top: #465160;
+  --bed-tread: #77859a;
+  --bed-hole: #0e1218;
+  --bed-cushion: #a93222;
+}
+
+/* 寝床の古タイヤ。猫が出ていても、ここを押せば寝かせられる */
+.cat-bed,
+.cat-lip {
+  position: fixed;
+  left: 10px;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  width: var(--bed-w);
+  aspect-ratio: 132 / 84;
+  transform-origin: 50% 100%;
+  transition:
+    translate 0.4s var(--bounce),
+    scale 0.25s var(--bounce);
+}
+/* 押す所に重なる間は、中の猫ごと画面の下へしまう */
+.cat-bed[data-shy],
+.cat-lip[data-shy] {
+  translate: 0 130px;
+  visibility: hidden;
+  transition:
+    translate 0.3s ease-in,
+    visibility 0s 0.3s;
+}
+.cat[data-shy] {
+  transform: translateY(130px);
+  visibility: hidden;
+  transition:
+    transform 0.3s ease-in,
+    visibility 0s 0.3s;
+}
+.cat-bed {
+  /* 作業灯（25）より上。奥の縁だけが照らされて、手前の縁と色が分かれるのを防ぐ */
+  z-index: 26;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.cat-bed svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(4px 5px 0 var(--shade));
+}
+/* 手前の縁。猫が中にいる間だけ、猫より手前に出す */
+.cat-lip {
+  z-index: 26;
+  overflow: visible;
+  pointer-events: none;
+}
+.cat-lip[data-over] {
+  z-index: 33;
+}
+.bed__tyre,
+.bed__top,
+.bed__hole,
+.bed__cushion {
+  stroke: var(--cat-ink);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.bed__tyre {
+  fill: var(--bed-tyre);
+}
+.bed__top {
+  fill: var(--bed-top);
+}
+.bed__top--front {
+  stroke: none;
+}
+.bed__hole {
+  fill: var(--bed-hole);
+}
+.bed__cushion {
+  fill: var(--bed-cushion);
+}
+.bed__edge,
+.bed__fold,
+.bed__tread,
+.bed__shine {
+  fill: none;
+  stroke: var(--cat-ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bed__fold {
+  stroke-width: 2;
+  opacity: 0.45;
+}
+.bed__tread {
+  stroke: var(--bed-tread);
+  stroke-width: 3.2;
+}
+.bed__shine {
+  stroke: rgb(255 255 255 / 0.4);
+  stroke-width: 2.4;
+}
+.cat-bed:active,
+.cat-bed:active ~ .cat-lip {
+  scale: 1.04 0.95;
+}
+.cat-bed:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 3px;
+  border-radius: var(--radius);
+}
+:root[data-light='night'] .cat-bed:focus-visible {
+  outline-color: #fff;
+}
+
+/* 猫。足もとの中央が (--x, --y)。押せない（pointer-events: none）ので、リンクもボタンも邪魔しない */
+.cat {
+  position: fixed;
+  z-index: 32;
+  left: 0;
+  top: 0;
+  width: 76px;
+  height: 72px;
+  /* シャッターの手前に立つ間は popover になる。既定の枠と背景を消し、閉じていても見せる */
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+  pointer-events: none;
+  translate: calc(var(--x, -400) * 1px - 50%) calc(var(--y, -400) * 1px - 100%);
+  transition: transform 0.4s var(--bounce);
+  will-change: translate;
+}
+.cat__body {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+}
+.cat canvas {
+  position: absolute;
+}
+/* 眺めているだけの間に主スレッドを使わないよう、寝ている間に続ける動きは、合成だけで済む zZ と寝息だけ */
+.cat[data-mode='sleep'] .cat__body,
+.cat[data-mode='nap'] .cat__body {
+  animation: cat-breath 3.6s ease-in-out 0.8s infinite;
+}
+@keyframes cat-breath {
+  45% {
+    scale: 1.012 1.045;
+  }
+}
+.cat__z {
+  position: absolute;
+  left: 72%;
+  top: 18%;
+  display: none;
+  color: var(--cat-z);
+  font-family: var(--display);
+  font-size: 1.0625rem;
+  line-height: 1;
+}
+.cat[data-face='-1'] .cat__z {
+  left: 14%;
+}
+.cat[data-mode='sleep'] .cat__z,
+.cat[data-mode='nap'] .cat__z {
+  display: block;
+}
+.cat__z i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-style: normal;
+  opacity: 0;
+  animation: cat-z 4.2s ease-in-out 0.9s infinite;
+}
+.cat__z i:nth-child(2) {
+  animation-delay: 2.3s;
+  font-size: 1.375rem;
+}
+.cat__z i:nth-child(3) {
+  animation-delay: 3.7s;
+  font-size: 0.875rem;
+}
+@keyframes cat-z {
+  0% {
+    opacity: 0;
+    translate: 0 6px;
+    scale: 0.5;
+  }
+  22% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 16px -34px;
+    rotate: 14deg;
+    scale: 1.1;
+  }
+}
+
+html:not(.js) .cat-bed,
+html:not(.js) .cat-lip,
+html:not(.js) .cat {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  :root {
+    --bed-w: 80px;
+  }
+  .cat {
+    width: 52px;
+    height: 49px;
+  }
+  .cat-bed,
+  .cat-lip {
+    left: 6px;
+    bottom: max(6px, env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cat__body,
+  .cat__z i {
+    animation: none !important;
+  }
+  .cat__z i:nth-child(2) {
+    opacity: 1;
+  }
+  .cat-bed,
+  .cat-lip,
+  .cat {
+    transition: none;
+  }
+}
+@media print {
+  .cat-bed,
+  .cat-lip,
+  .cat {
+    display: none;
+  }
+}
