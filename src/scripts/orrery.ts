@@ -2,10 +2,10 @@
 // metal-frame-renderer の作例 orrery.py（MIT）を、WebGL2 で描き直す近似。
 // 光線を 1 本ずつ重ねていくので、samples を上げるほどざらつきが減る。
 import { presets } from '../lib/track.ts';
-import { isCalm, isNight, need, onLight, watchVisible } from './env.ts';
+import { isCalm, isNight, need, onLight } from './env.ts';
 import { find, gears, log, on, shape } from './garage.ts';
 import { tick as click } from './sound.ts';
-import { run } from './ticker.ts';
+import { halt, run } from './ticker.ts';
 
 const W = 720;
 const H = 405;
@@ -179,52 +179,30 @@ export function start(root: HTMLElement) {
 
   /** 描き直しを使えない時。実画像のまま、スライダーでコマンドだけが変わる */
   function fallback() {
-    delete root.dataset.live;
-    label.textContent = 'mfr で描いた実物（この環境では描き直しを表示できません。スライダーを動かすと下のコマンドが変わります）';
+    need<HTMLElement>(root, '[data-hint]').hidden = true;
     real.checked = false;
     real.disabled = true;
-    root.removeAttribute('data-real-on');
-    describe();
     for (const c of Object.values(controls))
       c.addEventListener('input', () => {
         frame = Number(controls.frame.value);
         state = read();
         describe();
       });
+    return (active: boolean) => {
+      label.textContent = active
+        ? 'mfr で描いた実物（この環境では描き直しを表示できません。スライダーを動かすと下のコマンドが変わります）'
+        : 'mfr で描いた実物';
+    };
   }
 
-  // 通過中は実画像を保つ。操作が先なら、対象のハンドラーが呼ばれる前に初期化する。
   describe();
-  let timer = 0;
-  const pending = new AbortController();
-  let nearby = false;
-  const observer = new IntersectionObserver((entries) => {
-    nearby = entries[entries.length - 1].isIntersecting;
-    schedule();
-  });
-  function schedule() {
-    clearTimeout(timer);
-    if (nearby) timer = window.setTimeout(init, 300);
-  }
-  observer.observe(root);
-  addEventListener('scroll', schedule, { passive: true, signal: pending.signal });
-  for (const event of ['input', 'pointerdown'])
-    root.addEventListener(event, init, { capture: true, signal: pending.signal });
-
-  function init() {
-    pending.abort();
-    observer.disconnect();
-    clearTimeout(timer);
+  try {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'low-power' });
-    const usable = gl?.getExtension('EXT_color_buffer_float') && gl.getExtension('EXT_float_blend');
-    if (!gl || !usable) return fallback();
-    try {
-      live(gl);
-    } catch (error) {
-      // シェーダーのコンパイル・リンク・描画先の作成に失敗した時
-      console.warn('天体模型の描き直しを始められません', error);
-      fallback();
-    }
+    if (!gl?.getExtension('EXT_color_buffer_float') || !gl.getExtension('EXT_float_blend')) return fallback();
+    return live(gl);
+  } catch (error) {
+    console.warn('天体模型の描き直しを始められません', error);
+    return fallback();
   }
 
   function live(gl: WebGL2RenderingContext) {
@@ -277,7 +255,7 @@ export function start(root: HTMLElement) {
   /** 1 コマで重ねる枚数。端末に余裕があれば増やし、動く間のざらつきを減らす */
   let batch = 1;
   let heavy = false;
-  const seen = watchVisible(canvas, (v) => v && wake());
+  let active = false;
   // 重ねる枚数は mfr と同じく、samples × exposures
   const goal = () => state.samples * (state.shutter ? 3 : 1);
   const lean = () =>
@@ -289,8 +267,8 @@ export function start(root: HTMLElement) {
   let preview = false;
   let refine = 0;
   let fullBatch = false;
-  document.addEventListener('visibilitychange', () => { fullBatch = false; });
   function tick(_: number, now: number): boolean {
+    if (!active || real.checked) return false;
     if (fence) {
       if (gl!.clientWaitSync(fence, 0, 0) === gl!.TIMEOUT_EXPIRED) return true;
       gl!.deleteSync(fence);
@@ -302,7 +280,7 @@ export function start(root: HTMLElement) {
         else if (now - sent > 34) batch = Math.max(1, Math.floor(batch / 2));
       }
     }
-    if (!seen.visible || real.checked || done >= goal()) return false;
+    if (done >= goal()) return false;
     // 最新の入力を 240×135 で 1 枚だけ描き、静止後は同じバッファを全面クリアして積み直す
     fullBatch = !refine;
     if (preview) {
@@ -341,14 +319,18 @@ export function start(root: HTMLElement) {
     gl!.uniform1f(at.n, done || 1);
     gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     root.dataset.done = `${done}/${goal()}`;
+    if (!root.hasAttribute('data-live')) {
+      root.dataset.live = '';
+      showReal();
+    }
   }
-  const wake = () => run(tick);
+  const wake = () => active && run(tick);
   const change = () => {
     state = read();
     done = 0;
     root.dataset.done = `0/${goal()}`;
     clearTimeout(refine);
-    preview = !real.checked;
+    preview = active && !real.checked;
     refine = preview ? window.setTimeout(() => {
       refine = 0;
       preview = false;
@@ -368,19 +350,19 @@ export function start(root: HTMLElement) {
       change();
     });
 
-  // 歯車の列とつながっている。スクロールや歯車で回ると、模型の時間も進む
+  // 画面外や収納中の回転は、再表示時に持ち越さない。
   let turned = gears.turned;
   on('turn', (next) => {
     const d = next - turned;
     turned = next;
-    if (seen.visible && !real.checked && !heavy) turnTo(frame + d * 60);
+    if (active && !real.checked && !heavy) turnTo(frame + d * 60);
   });
-  on('soft', () => seen.visible && (!heavy || shape.soft === shape.track) && change());
+  on('soft', () => active && (!heavy || shape.soft === shape.track) && change());
   onLight(() => {
+    if (!active) return;
     night = isNight() ? 1 : 0;
     change();
   });
-  on('lit', (zone) => zone.contains(root) && gears.push(0.8));
 
   const showReal = () => {
     root.toggleAttribute('data-real-on', real.checked);
@@ -399,19 +381,21 @@ export function start(root: HTMLElement) {
   });
 
   // 絵をなぞって時間を進める。はじくと勢いが残る。縦の動きはページのスクロールに渡す
+  let width = 1;
+  new ResizeObserver(([entry]) => { width = Math.max(entry.contentRect.width, 1); }).observe(viewBox);
   let from: { x: number; frame: number; speed: number; time: number; last: number } | null = null;
   viewBox.addEventListener('pointerdown', (e) => {
-    if (real.checked) return;
+    if (!active || real.checked) return;
     from = { x: e.clientX, frame, speed: 0, time: e.timeStamp, last: e.clientX };
     viewBox.setPointerCapture(e.pointerId);
   });
   viewBox.addEventListener('pointermove', (e) => {
     if (!from) return;
     const dt = Math.max((e.timeStamp - from.time) / 1000, 0.001);
-    from.speed = from.speed * 0.6 + ((e.clientX - from.last) / viewBox.clientWidth / dt) * 0.4;
+    from.speed = from.speed * 0.6 + ((e.clientX - from.last) / width / dt) * 0.4;
     from.time = e.timeStamp;
     from.last = e.clientX;
-    turnTo(from.frame + ((e.clientX - from.x) / viewBox.clientWidth) * 180);
+    turnTo(from.frame + ((e.clientX - from.x) / width) * 180);
     if (Math.round(frame) % 6 === 0) click();
   });
   viewBox.addEventListener('pointerup', (e) => {
@@ -428,13 +412,29 @@ export function start(root: HTMLElement) {
     from = null;
   });
 
+  function setActive(visible: boolean) {
+    active = visible && !real.disabled;
+    gears.setActive(active);
+    if (active) {
+      night = isNight() ? 1 : 0;
+      if (real.checked) showReal();
+      change();
+    } else {
+      halt(tick);
+      clearTimeout(refine);
+      refine = 0;
+      fullBatch = false;
+      from = null;
+      delete root.dataset.live;
+      label.textContent = 'mfr で描いた実物';
+    }
+  }
   canvas.addEventListener('webglcontextlost', () => {
     real.checked = true;
     real.disabled = true;
-    showReal();
+    need<HTMLElement>(root, '[data-hint]').hidden = true;
+    setActive(false);
   });
-  root.dataset.live = '';
-  showReal();
-  change();
+  return setActive;
   }
 }

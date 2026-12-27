@@ -255,6 +255,17 @@ test('JS 無効時、空の進捗・操作前提の案内・非表示先への�
   assert.ok(/class="js-only">境目を左右に動かすと/.test(read('components/bench/Glyphs.astro')));
 });
 
+test('Work はイチオシを指定順に並べ、1 件でも 2 件でも全作品を 1 回ずつ出す', async () => {
+  const { works, arrangeWorks } = await import('../src/data/site.ts');
+  for (const names of [['metal-frame-renderer'], ['dsh-btw-local', 'metal-frame-renderer']] as const) {
+    const ordered = arrangeWorks(names);
+    assert.deepEqual(ordered.filter((w) => w.featured).map((w) => w.name), names);
+    assert.deepEqual(ordered.map((w) => w.name), [...names, ...works.map((w) => w.name).filter((name) => !names.some((n) => n === name))]);
+    assert.equal(new Set(ordered.map((w) => w.name)).size, works.length);
+  }
+  assert.throws(() => arrangeWorks(['dsh-font-ja', 'dsh-font-ja']));
+});
+
 test('ADR-20261223-2232: 日本語文言の文体・句点・表記が役割ごとに統一されている', async () => {
   const { readdirSync } = await import('node:fs');
   const { works } = await import('../src/data/site.ts');
@@ -284,10 +295,8 @@ test('ADR-20261223-2232: 日本語文言の文体・句点・表記が役割ご�
   }
 
   for (const w of works) {
-    for (const feat of w.features) {
-      assert.ok(!feat.includes('。'), `${w.name}: features に句点が混在「${feat}」`);
-      assert.ok(!/(?:ます|です)$/.test(feat), `${w.name}: features に敬体が混在「${feat}」`);
-    }
+    assert.ok(!/[。\n]/.test(w.lead), `${w.name}: キャッチは句点なしの 1 行`);
+    assert.ok(w.tags.length > 0 && w.tags.every((tag) => tag.trim()));
   }
   for (const d of detours) {
     assert.ok(!d.todo.includes('。') && !d.done.includes('。'), `${d.id}: 寄り道項目に句点`);

@@ -45,19 +45,6 @@ export function recall(key: string): string | null {
   }
 }
 
-/** 近づいたら一度だけ呼ぶ */
-export function whenNear(el: Element, fn: () => void, margin = '400px') {
-  const io = new IntersectionObserver(
-    (entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      io.disconnect();
-      fn();
-    },
-    { rootMargin: margin },
-  );
-  io.observe(el);
-}
-
 /** 見えているかどうかを保持する。描画を止める判断に使う */
 export function watchVisible(el: Element, onChange?: (visible: boolean) => void) {
   const state = { visible: false };

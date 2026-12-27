@@ -11,33 +11,80 @@ import realNight from '../../data/orrery-night.png';
     <canvas aria-hidden="true"></canvas>
     <span class="orrery__label" data-label>mfr で描いた実物</span>
   </div>
-  <div class="orrery__controls">
-    <div class="field">
-      <label for="o-frame">フレーム <output data-out="frame">0</output></label>
-      <input id="o-frame" type="range" min="0" max="179" value="0" />
-    </div>
-    <div class="field">
-      <label for="o-samples">--samples <output data-out="samples">16</output></label>
-      <input id="o-samples" type="range" min="0" max="7" value="4" />
-    </div>
-    <div class="field">
-      <label for="o-shutter">--shutter <output data-out="shutter">0</output></label>
-      <input id="o-shutter" type="range" min="0" max="100" value="0" step="5" />
-    </div>
-    <div class="field">
-      <label for="o-gate">--gate の幅 <output data-out="gate">1</output></label>
-      <input id="o-gate" type="range" min="25" max="100" value="100" />
+  <div id="sample-orrery" hidden>
+    <p class="bench__note" role="status" data-loading>見本を読み込んでいます</p>
+    <div data-tools hidden>
+      <div class="orrery__controls">
+        <div class="field">
+          <label for="o-frame">フレーム <output data-out="frame">0</output></label>
+          <input id="o-frame" type="range" min="0" max="179" value="0" />
+        </div>
+        <div class="field">
+          <label for="o-samples">--samples <output data-out="samples">16</output></label>
+          <input id="o-samples" type="range" min="0" max="7" value="4" />
+        </div>
+        <div class="field">
+          <label for="o-shutter">--shutter <output data-out="shutter">0</output></label>
+          <input id="o-shutter" type="range" min="0" max="100" value="0" step="5" />
+        </div>
+        <div class="field">
+          <label for="o-gate">--gate の幅 <output data-out="gate">1</output></label>
+          <input id="o-gate" type="range" min="25" max="100" value="100" />
+        </div>
+      </div>
+      <pre class="orrery__command" tabindex="0"><code data-command>build/mfr --size 960x540 --samples 16 out/orbit out/frames 0</code></pre>
+      <label class="check"><input type="checkbox" data-real /> mfr で描いた実物と見比べる</label>
+      <p class="bench__note" data-hint>横になぞると回ります。止めると光が重なり、絵が澄んでいきます。</p>
     </div>
   </div>
-  <pre class="orrery__command" tabindex="0"><code data-command>build/mfr --size 960x540 --samples 16 out/orbit out/frames 0</code></pre>
-  <label class="check"><input type="checkbox" data-real /> mfr で描いた実物と見比べる</label>
-  <p class="bench__note">
-    <span class="js-only">絵を横へはじくと勢いがついて回ります。動く間はざらつき、止まると光が重なって澄んでいきます。レールのつまみを動かすと 4 本の輪の傾きが変わり、夜は真ん中の球が光源になります。</span>付属の作例 orrery.py の寸法を写し、ブラウザーで描き直した近似です。
-  </p>
 </div>
 
 <script>
-  import { need, whenNear } from '../../scripts/env.ts';
+  import { need } from '../../scripts/env.ts';
+
   const root = need<HTMLElement>(document, '[data-orrery]');
-  whenNear(root, () => void import('../../scripts/orrery.ts').then((m) => m.start(root)));
+  const panel = need<HTMLElement>(root, '#sample-orrery');
+  const loading = need<HTMLElement>(panel, '[data-loading]');
+  const tools = need<HTMLElement>(panel, '[data-tools]');
+  const view = need<HTMLElement>(root, '[data-view]');
+  let visible = false;
+  const active = () => !panel.hidden && visible && !document.hidden;
+  let pending = false;
+  let setActive: ((visible: boolean) => void) | undefined;
+
+  async function sync() {
+    if (setActive) return setActive(active());
+    if (pending || !active()) return;
+    pending = true;
+    try {
+      const { start } = await import('../../scripts/orrery.ts');
+      // 読み込み中に閉じた場合や画面外へ移った場合は次の表示まで待つ。
+      if (!active()) return;
+      setActive = start(root);
+      loading.hidden = true;
+      tools.hidden = false;
+      setActive(true);
+    } catch {
+      loading.textContent = '見本を読み込めませんでした。実画像を表示しています。';
+    } finally {
+      pending = false;
+    }
+  }
+
+  const observer = new IntersectionObserver((entries) => {
+    visible = entries[entries.length - 1].isIntersecting;
+    void sync();
+  });
+
+  // スクロールと展開が同時でも、前に見えていた時の判定で読み込まない。
+  function observeView() {
+    observer.disconnect();
+    observer.takeRecords();
+    visible = false;
+    if (panel.hidden || document.hidden) void sync();
+    else observer.observe(view);
+  }
+  new MutationObserver(observeView).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+  document.addEventListener('visibilitychange', observeView);
+  observeView();
 </script>

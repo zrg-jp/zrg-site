@@ -366,9 +366,167 @@ async function spill(t) {
   t.ok('フッターの箱からも球が出る', (await page.waitForSelector('.spill')) !== null);
 }
 
+async function staticLinks(t) {
+  const { page } = t;
+  const repos = await page.locator('.work').evaluateAll((cards) => cards.map((card) => {
+    const link = card.querySelector('a');
+    return link?.getClientRects().length && link.href === 'https://github.com/zrg-jp/' + card.id.slice(5);
+  }));
+  t.ok('全作品に見本から独立した GitHub リンクがある', repos.length === 4 && repos.every(Boolean));
+  const urls = await page.locator('#notes a:visible, #links a:visible').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
+  t.ok('最新記事、一覧、GitHub、X の順にたどれる', urls.length === 4 && /^\/notes\/[^/]+\/$/.test(urls[0]) &&
+    urls[1] === '/notes/' && urls[2] === 'https://github.com/zrg-jp' && urls[3].startsWith('https://x.com/'), urls.join());
+}
+
+async function samples(t) {
+  const { page } = t;
+  await t.home();
+  await staticLinks(t);
+  t.ok('大きく出すのは metal-frame-renderer だけ', await page.locator('.work--featured').evaluateAll((cards) =>
+    cards.length === 1 && cards[0].id === 'work-metal-frame-renderer' &&
+    parseFloat(getComputedStyle(cards[0].querySelector('h3')).fontSize) > parseFloat(getComputedStyle(document.querySelector('.work--phone h3')).fontSize)));
+  await page.evaluate(() => document.fonts.ready);
+  t.ok('キャッチはそれぞれ 1 行', await page.locator('.work__title p').evaluateAll((els) =>
+    els.every((el) => el.offsetHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1)));
+  for (const name of ['phone', 'btw', 'glyphs']) {
+    const button = page.locator(`[data-sample="${name}"]`);
+    const panel = page.locator(`#sample-${name}`);
+    await page.locator(`.work--${name} .work__actions a`).focus();
+    await page.keyboard.press('Tab');
+    t.ok(`${name} の見本ボタンに Tab で到達する`, await button.evaluate((b) => b === document.activeElement && b.getAttribute('aria-controls') === 'sample-' + b.dataset.sample) && await panel.isHidden());
+    await page.keyboard.press('Enter');
+    t.ok(`${name} をその場に展開する`, await panel.isVisible() && await button.getAttribute('aria-expanded') === 'true');
+    await page.keyboard.press('Tab');
+    t.ok('次の Tab で見本の中へ入れる', await panel.evaluate((el) => el.contains(document.activeElement)));
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Space');
+    t.ok('収納するとボタンに戻る', await panel.isHidden() && await button.evaluate((b) => b === document.activeElement && b.getAttribute('aria-expanded') === 'false'));
+  }
+
+  // 開いた区画の次の境目に球を運び、画面上で球の中心と SVG の軌道の最短距離を測る。
+  const checkBall = async (label) => {
+    await page.evaluate(() => {
+      const edge = document.querySelector('.work--btw [data-edge]').getBoundingClientRect();
+      scrollTo({ top: edge.top + scrollY + edge.height * 0.4 - innerHeight * 0.55, behavior: 'instant' });
+    });
+    await page.waitForTimeout(1900);
+    const error = await page.evaluate(() => {
+      const b = document.querySelector('[data-ball]').getBoundingClientRect();
+      const rail = document.querySelector('.work--btw .rail--core');
+      const matrix = rail.getScreenCTM();
+      const length = rail.getTotalLength();
+      let min = Infinity;
+      for (let d = 0; d <= length; d++) {
+        const p = rail.getPointAtLength(d).matrixTransform(matrix);
+        min = Math.min(min, Math.hypot(p.x - b.left - b.width / 2, p.y - b.top - b.height / 2));
+      }
+      return Math.abs(min - b.width / 2 - 6);
+    });
+    t.ok(`${label}も球がレールに沿う`, error < 1.5, error.toFixed(2) + 'px');
+  };
+  const phone = page.locator('[data-sample=phone]');
+  await phone.click();
+  await checkBall('展開後');
+  await phone.click();
+  await checkBall('収納後');
+  await t.noOverflow('見本の開閉後');
+  if (t.touch) {
+    await phone.click();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await checkBall('横向きで展開中');
+    await t.noOverflow('横向き');
+  }
+}
+
+const orreryScript = /\/_astro\/orrery\.[\w-]+\.js$/;
+async function delayedOrrery(t) {
+  const { page } = t;
+  await page.addInitScript(() => {
+    window.contexts = 0;
+    window.draws = 0;
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (...args) {
+      if (this.closest('[data-orrery]') && args[0] === 'webgl2') window.contexts++;
+      return get.apply(this, args);
+    };
+    const draw = WebGL2RenderingContext.prototype.drawArrays;
+    WebGL2RenderingContext.prototype.drawArrays = function (...args) {
+      if (this.canvas.closest('[data-orrery]')) window.draws++;
+      return draw.apply(this, args);
+    };
+  });
+  let requests = 0;
+  const gate = Promise.withResolvers();
+  await page.route(orreryScript, async (route) => {
+    requests++;
+    await gate.promise;
+    await route.continue();
+  });
+  await t.home();
+  const toggle = page.locator('[data-sample=orrery]');
+  await t.show('[data-view]');
+  await t.until(() => document.querySelector('[data-real-day]').naturalWidth > 0);
+  await page.waitForTimeout(500);
+  t.ok('実画像が見えていても収納中は描画コードを取得しない', !requests && await page.evaluate(() => !contexts));
+  // 同じタスク内で画面外に移して展開し、古い可視判定による起動を検出する。
+  const bottom = await toggle.evaluate((b) => {
+    document.querySelector('#links').scrollIntoView({ behavior: 'instant' });
+    b.click();
+    return document.querySelector('[data-view]').getBoundingClientRect().bottom;
+  });
+  await page.waitForTimeout(500);
+  t.ok('展開しても画面外なら初期化しない', bottom < 0 && !requests && await page.evaluate(() => !contexts));
+  const requested = page.waitForRequest(orreryScript);
+  await t.show('[data-view]');
+  await requested;
+  await toggle.evaluate((b) => b.click());
+  const loaded = page.waitForResponse(orreryScript);
+  gate.resolve();
+  await (await loaded).finished();
+  await page.waitForTimeout(300);
+  t.ok('読込中に収納したら WebGL を起動しない', requests === 1 && await page.evaluate(() => !contexts));
+  await toggle.click();
+  await t.show('[data-view]');
+  await t.until(() => window.draws > 0);
+  await t.show('#links');
+  await t.until(() => !document.querySelector('[data-orrery]').hasAttribute('data-live'));
+  const away = await page.evaluate(() => window.draws);
+  await page.waitForTimeout(400);
+  t.ok('画面外に出ると描画を止める', await page.evaluate((n) => window.draws === n, away));
+  await t.show('[data-view]');
+  await t.until((n) => window.draws > n, away);
+  const count = await toggle.evaluate((b) => {
+    document.querySelector('#o-frame').focus({ preventScroll: true });
+    b.click();
+    return window.draws;
+  });
+  await page.waitForTimeout(600);
+  t.ok('収納後は描画を止め、実画像に戻る', await page.evaluate((n) => window.draws === n &&
+    document.activeElement.matches('[data-sample=orrery]') && getComputedStyle(document.querySelector('.orrery canvas')).opacity === '0', count));
+  await toggle.click();
+  await t.show('[data-view]');
+  await t.until((n) => window.draws > n, count);
+  t.ok('再展開で同じコンテキストの描画を再開する', await page.evaluate(() => window.contexts === 1));
+}
+
+async function missingOrrery(t) {
+  const { page } = t;
+  await page.route(orreryScript, (route) => route.abort());
+  await t.home();
+  await page.locator('[data-sample=orrery]').click();
+  await t.show('[data-view]');
+  await t.until(() => document.querySelector('[data-loading]').textContent.includes('読み込めません'));
+  t.ok('読込失敗時は操作部を隠して実画像を残す', await page.locator('[data-tools]').isHidden() &&
+    await page.locator('[data-real-day]').evaluate((i) => i.naturalWidth > 0 && getComputedStyle(i).visibility === 'visible'));
+  await staticLinks(t);
+  t.expect('遮断した見本スクリプトの取得失敗', /^error: Failed to load resource: net::ERR_FAILED @ \S*\/_astro\/orrery\.[\w-]+\.js$/);
+}
+
 async function orrery(t) {
   const { page } = t;
   await t.home();
+  await page.locator('[data-sample=orrery]').click();
   await t.show('[data-orrery]');
   if (t.touch) {
     await page.waitForSelector('[data-orrery][data-live]');
@@ -400,6 +558,23 @@ async function orrery(t) {
       viewport(x, y, w, h);
     };
   });
+  const reads = await page.evaluate(() => {
+    const tube = document.querySelector('[data-tube]');
+    const rect = tube.getBoundingClientRect.bind(tube);
+    let count = 0;
+    tube.getBoundingClientRect = () => {
+      count++;
+      return rect();
+    };
+    const frame = document.querySelector('#o-frame');
+    for (let i = 1; i <= 20; i++) {
+      frame.value = String(i);
+      frame.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    tube.getBoundingClientRect = rect;
+    return count;
+  });
+  t.ok('模型の連続入力 20 回で筒の寸法を同期取得しない', reads === 0, String(reads));
   await page.locator('#o-frame').fill('0');
   await page.locator('#o-samples').fill('0');
   await page.locator('#o-shutter').fill('50');
@@ -421,7 +596,7 @@ async function orrery(t) {
   await t.until(() => document.querySelector('[data-orrery]').dataset.done === '3/3', null, 25000);
   const sizes = await page.evaluate(() => window.traceSizes);
   t.ok('操作中は縮小し、静止後は 720×405 で 3 枚を積算する',
-    sizes.some(([w, h]) => w < 720 && h < 405 && w * 9 === h * 16) &&
+    sizes.some(([w, h]) => w === 240 && h === 135) &&
     sizes.length >= 4 && sizes.slice(-3).every(([w, h]) => w === 720 && h === 405), JSON.stringify(sizes));
   await page.locator('[data-real]').check();
   t.ok('実物の PNG に切り替わる', (await t.text('[data-label]')) === 'mfr で描いた実物');
@@ -480,6 +655,7 @@ async function plugins(t) {
   const { page } = t;
   await t.home();
   // スマホ
+  await page.locator('[data-sample=phone]').click();
   await t.show('[data-phone]');
   await page.waitForTimeout(1900);
   const phone = page.locator('[data-phone]');
@@ -559,6 +735,7 @@ async function plugins(t) {
   await page.locator('.phone-bench .switch').click();
 
   // 横からの質問。答えは、このページで起きたことから作る
+  await page.locator('[data-sample=btw]').click();
   await t.show('[data-btw]');
   await page.waitForTimeout(800);
   const steps = await t.text('[data-steps]');
@@ -604,6 +781,7 @@ async function plugins(t) {
   }
 
   // 字形
+  await page.locator('[data-sample=glyphs]').click();
   await t.show('[data-glyphs]');
   await page.waitForTimeout(1800);
   await page.locator('[data-wipe][type="range"]').focus();
@@ -769,7 +947,7 @@ async function plugins(t) {
   await page.waitForTimeout(900);
   await t.shot('work-glyphs');
   await page.locator('.glyphs__page').click();
-  t.ok('公開リポジトリ 4 本へのリンクがある', (await page.locator('.work__text a[href^="https://github.com/zrg-jp/"]').count()) === 4);
+  t.ok('公開リポジトリ 4 本へのリンクがある', (await page.locator('.work__actions a[href^="https://github.com/zrg-jp/"]').count()) === 4);
   t.ok('3 つの寄り道が記録される', (await t.found()).sort().join() === 'btw,glyph,phone', (await t.found()).join());
 }
 
@@ -1024,6 +1202,7 @@ async function phonePlace(t) {
   const { page } = t;
   await t.home();
   const width = page.viewportSize().width;
+  await page.locator('[data-sample=phone]').click();
   await t.show('[data-phone]', 80);
   await page.waitForTimeout(500);
   const place = () =>
@@ -1078,9 +1257,11 @@ async function phonePlace(t) {
 async function noWebgl(t) {
   const { page } = t;
   await t.home();
+  await page.locator('[data-sample=orrery]').click();
   await t.show('[data-orrery]');
   await t.until(() => /描き直しを表示できません/.test(document.querySelector('[data-label]').textContent));
-  t.ok('天体模型は実物の画像を出す', true);
+  await staticLinks(t);
+  t.ok('天体模型は実物の画像を出す', await page.locator('[data-real-day]').isVisible());
   // WebGL がなくても、スライダーからコマンドが変わり、キーボードだけで寄り道になる
   const frame = page.locator('#o-frame');
   await frame.focus();
@@ -1224,6 +1405,7 @@ function orreryFails(kind) {
       if (kind === 'framebuffer') break_('checkFramebufferStatus', 0x8cd6);
     }, kind);
     await t.home();
+    await page.locator('[data-sample=orrery]').click();
     await t.show('[data-orrery]');
     await t.until(() => /描き直しを表示できません/.test(document.querySelector('[data-label]').textContent), null, 20000);
     const state = await page.evaluate(() => ({ live: 'live' in document.querySelector('[data-orrery]').dataset, opacity: getComputedStyle(document.querySelector('.orrery canvas')).opacity, real: document.querySelector('[data-real]').disabled }));
@@ -1253,6 +1435,7 @@ async function glyphFont(t) {
     await route.continue();
   });
   await t.home();
+  await page.locator('[data-sample=glyphs]').click();
   await t.show('[data-glyphs]');
   await page.waitForTimeout(600);
   const sc = () => page.evaluate(() => 'sc' in document.documentElement.dataset);
@@ -1263,6 +1446,7 @@ async function glyphFont(t) {
   t.ok('読み込み中にオンからオフへ戻すと、完了後も日本語の字形のまま', !(await sc()) && !(await page.locator('[data-page-glyph]').isChecked()));
   fail = true;
   await page.reload();
+  await page.locator('[data-sample=glyphs]').click();
   await t.show('[data-glyphs]');
   await page.waitForTimeout(600);
   await page.locator('.glyphs__page').click();
@@ -1310,11 +1494,12 @@ async function articleBox(t) {
 async function noScript(t) {
   const { page } = t;
   await page.goto(BASE);
-  const shown = await page.locator('h1, h2:not(.sr):not(#shutter-title), h3, .work__text p, .notes a').evaluateAll((els) =>
+  const shown = await page.locator('h1, h2:not(.sr):not(#shutter-title), h3, .work__title p, #notes a').evaluateAll((els) =>
     els.filter((e) => !e.closest('dialog, [hidden]') && !e.getClientRects().length).map((e) => e.textContent.trim().slice(0, 20)),
   );
   t.ok('見出しと本文がすべて見える', shown.length === 0, shown.join(' | '));
   await t.noOverflow('スクリプトなし');
+  await staticLinks(t);
   // 動かない操作部は隠れ、Tab で止まるのはリンクだけ
   const deadControls = await page.evaluate(() =>
     [...document.querySelectorAll('button, input, summary, [role="slider"]')].filter((e) => !e.closest('dialog, [hidden]') && e.getClientRects().length).map((e) => `${e.tagName}.${e.className}`),
@@ -1388,6 +1573,8 @@ async function layout(t) {
   const { page } = t;
   await t.home();
   await t.noOverflow('トップ');
+  for (const toggle of await page.locator('[data-sample]').all()) await toggle.click();
+  await t.noOverflow('見本の展開後');
   // 画面に収まるべき文字とボタンが、親からはみ出していない
   const cut = await page.evaluate(() =>
     [...document.querySelectorAll('h1, h2, h3, p, .button, label, dt, dd, .header *')]
@@ -1481,12 +1668,14 @@ async function night(t) {
 
 const jobs = [];
 for (const [name, size] of Object.entries(sizes)) {
-  for (const [part, run] of Object.entries({ sign, shutter, spill, orrery, plugins, pages, layout, dropFit, bottom, phonePlace })) {
+  for (const [part, run] of Object.entries({ sign, shutter, spill, orrery, samples, plugins, pages, layout, dropFit, bottom, phonePlace })) {
     const webgl = ['orrery', 'shutter'].includes(part);
     jobs.push([`${name}-${part}`, { ...size, webgl }, (t) => run(t, size.touch)]);
   }
   jobs.push([`${name}-night`, { ...size, webgl: false, night: true }, night]);
 }
+jobs.push(['pc1440-delayedOrrery', sizes.pc1440, delayedOrrery]);
+jobs.push(['sp390-missingOrrery', { ...sizes.sp390, webgl: false }, missingOrrery]);
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
 jobs.push(['pc1440-railMeasure', { ...sizes.pc1440, calm: true, webgl: false }, railMeasure]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);
