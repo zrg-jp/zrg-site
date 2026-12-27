@@ -108,7 +108,8 @@ input[type='text'] {
 }
 .gears [data-gear] {
   cursor: grab;
-  touch-action: pan-y;
+  /* pan-y だと、円を描く指が縦へ動いた時点でスクロールに取られる。Chromium は SVG の内側では効かないので、gears.ts の touchstart でも止める */
+  touch-action: none;
 }
 .gears[data-held] [data-gear] {
   cursor: grabbing;

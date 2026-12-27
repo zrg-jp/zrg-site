@@ -2,6 +2,7 @@
 import { detourById, detours } from '../lib/detours.ts';
 import { isCalm, need, watchVisible } from './env.ts';
 import { foundCount, foundList, log, on } from './garage.ts';
+import { watchOverlap } from './shy.ts';
 import { bell, buzz, clack } from './sound.ts';
 import { run } from './ticker.ts';
 
@@ -201,40 +202,22 @@ export function setupBoxes() {
   };
 
   // 隅の箱が押す所に重なる間は、箱の方がしまう
-  const touching = new Set<Element>();
-  let shy: IntersectionObserver | null = null;
-  const dodge = () => {
-    shy?.disconnect();
-    touching.clear();
-    parts.toggleAttribute('data-shy', false);
-    if (!parts.offsetWidth) return;
-    // 部品数の札は箱の上へはみ出すことがあるので、箱と札を合わせた四角を守る
-    const tag = need<HTMLElement>(parts, '.parts__count');
-    const l = parts.offsetLeft + Math.min(0, tag.offsetLeft);
-    const t = parts.offsetTop + Math.min(0, tag.offsetTop);
-    const w = parts.offsetLeft + Math.max(parts.offsetWidth, tag.offsetLeft + tag.offsetWidth) - l;
-    const h = parts.offsetTop + Math.max(parts.offsetHeight, tag.offsetTop + tag.offsetHeight) - t;
-    // 監視する範囲を、その四角だけに切り詰める
-    const margin = `${-t}px ${-(innerWidth - l - w)}px ${-(innerHeight - t - h)}px ${-l}px`;
-    shy = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) e.isIntersecting ? touching.add(e.target) : touching.delete(e.target);
-        parts.toggleAttribute('data-shy', touching.size > 0);
-      },
-      { rootMargin: margin },
-    );
-    for (const el of document.querySelectorAll('main button:not([hidden]), main .button, main input:not(.sr), main summary')) shy.observe(el);
-    // 狭い画面の記事では、本文を読む間は箱をしまう。文字が箱の下に入らないようにするため
-    if (document.body.classList.contains('is-article') && matchMedia('(max-width: 760px)').matches) {
-      for (const el of document.querySelectorAll('main :is(p, li, td, th, pre, figcaption, h2, h3, blockquote)')) shy.observe(el);
-    }
-  };
-  let resizing = 0;
-  addEventListener('resize', () => {
-    clearTimeout(resizing);
-    resizing = window.setTimeout(dodge, 200);
-  });
-  dodge();
+  watchOverlap(
+    () => {
+      if (!parts.offsetWidth) return null;
+      // 部品数の札は箱の上へはみ出すことがあるので、箱と札を合わせた四角を守る
+      const tag = need<HTMLElement>(parts, '.parts__count');
+      const left = parts.offsetLeft + Math.min(0, tag.offsetLeft);
+      const top = parts.offsetTop + Math.min(0, tag.offsetTop);
+      return {
+        left,
+        top,
+        width: parts.offsetLeft + Math.max(parts.offsetWidth, tag.offsetLeft + tag.offsetWidth) - left,
+        height: parts.offsetTop + Math.max(parts.offsetHeight, tag.offsetTop + tag.offsetHeight) - top,
+      };
+    },
+    (over) => parts.toggleAttribute('data-shy', over),
+  );
 
   // 読み始めるか、寄り道を見つけるまでは出さない。最初の画面の操作に重ねないため
   const peek = () => parts.toggleAttribute('data-idle', foundCount() === 0 && scrollY < 40);
