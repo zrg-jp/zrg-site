@@ -54,12 +54,12 @@ Work を増やすときは、`src/data/site.ts` の `works` に足し、実演�
 
 ## 仕掛け
 
-トップの看板は無音です。Z・R・G を弾くと根元のレンズが光ります。灯りは 1・2・4・8 灯、ずれは中央が 0 です。ページを下る球が区画に届くと、同じ数のレンズが応答します。点灯は全区画を合わせて 500 ms に 1 回までです（[ADR-20261227-1307](docs/adr/20261227-1307-spring-sign.md)）。
+トップは無音です。静止した看板から「作品を試す」で Work へ、「実験メモを読む」で Notes へ進めます。「5 本のレールで遊ぶ」は記事の「計算した結果」を開きます。レースは記事のボタンを押すと始まります（[ADR-20261227-1307](docs/adr/20261227-1307-static-sign.md)）。
 
 | 仕掛け | 本体 |
 |---|---|
-| 看板、文字とつまみ | `src/components/Board.astro`、`src/scripts/letters.ts` |
-| 共通の状態、点灯の間隔 | `src/scripts/garage.ts`、`src/lib/pulse.ts` |
+| 看板の紹介文と三つのリンク | `src/components/Board.astro` |
+| 共通の状態、区画の見出しの動き | `src/scripts/garage.ts`、`src/scripts/letters.ts` |
 | 区画の境目、球の道、照明 | `src/scripts/line.ts`、`src/lib/curve.ts`、`src/lib/route.ts` |
 | 天体模型 | `src/scripts/orrery.ts` |
 | スマホ、横からの質問、字形 | `src/scripts/phone.ts`、`btw.ts`、`glyphs.ts` |
@@ -67,7 +67,7 @@ Work を増やすときは、`src/data/site.ts` の `works` に足し、実演�
 | 記事の読み進み、記事の中のレース、404 | `src/scripts/reader.ts`、`derby.ts`、`lost.ts`、`src/lib/track.ts` |
 | トップ以外の部品箱と音 | `src/scripts/box.ts`、`balls.ts`、`sound.ts` |
 
-動きを減らす設定では、看板は反動・点灯の代わりに輪郭で応答し、球は区画ごとに置きます。WebGL が使えない環境では天体模型の実画像を表示します。スクリプトが動かない環境でも、作品・記事・リンクは読めます。
+ページを下る一球が区画に届くと照明が点きます。動きを減らす設定では初めから全区画を照らし、球は区画ごとに置きます。WebGL が使えない環境では天体模型の実画像を表示します。JavaScript が無効のときは、看板から作品の見本、実験メモ、レールの図と表を案内します。
 
 ## 確かめる
 

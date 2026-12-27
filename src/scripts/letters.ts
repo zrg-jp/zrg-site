@@ -1,8 +1,8 @@
 // ADR-20261223-1216
 // 見出しの文字。レールの形に沿って上下し、触れたり衝撃を受けたりすると揺れて戻る。
 import { bow } from '../lib/curve.ts';
-import { isCalm, isFine, need } from './env.ts';
-import { board, flash, on, shape, tune } from './garage.ts';
+import { isCalm, isFine } from './env.ts';
+import { on, shape } from './garage.ts';
 import { pull, run, type Spring } from './ticker.ts';
 
 interface Letter {
@@ -28,8 +28,6 @@ interface Heading {
 const headings: Heading[] = [];
 
 export function setupLetters() {
-  const panel = document.querySelector<HTMLElement>('[data-board]');
-  if (panel) setupBoard(panel);
   for (const el of document.querySelectorAll<HTMLElement>('[data-letters]')) {
     const h: Heading = {
       el,
@@ -155,86 +153,4 @@ function nudgeByPointer(h: Heading) {
     run(step);
   };
   area.addEventListener('pointermove', push);
-}
-
-function setupBoard(panel: HTMLElement) {
-  const strip = need<HTMLElement>(panel, '.board__strip');
-  const lights = need<HTMLInputElement>(panel, '#lights');
-  const offset = need<HTMLInputElement>(panel, '#offset');
-  const keys = [...panel.querySelectorAll<HTMLButtonElement>('[data-key]')];
-  const faces = keys.map((key) => need<HTMLElement>(key, 'span'));
-  const motions = new Map<HTMLElement, Animation>();
-  const count = need<HTMLOutputElement>(panel, 'output[for=lights]');
-  const shift = need<HTMLOutputElement>(panel, 'output[for=offset]');
-  const stop = () => {
-    motions.forEach((a) => a.cancel());
-    motions.clear();
-  };
-  matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', stop);
-  const paint = () => {
-    stop();
-    [...strip.children].forEach((el, i) => el.toggleAttribute('data-lens', i < board.lights));
-    count.value = String(board.lights);
-    shift.value = String(board.offset);
-    lights.setAttribute('aria-valuetext', `${board.lights} 灯`);
-    faces.forEach((face, i) => face.style.setProperty('--lean', `${(i - 1) * board.offset * 1.6}deg`));
-  };
-  on('board', paint);
-  const update = () => tune(2 ** lights.valueAsNumber, offset.valueAsNumber);
-  update();
-  lights.addEventListener('input', () => {
-    update();
-    flash(strip);
-  });
-  offset.addEventListener('input', update);
-
-  function release(index: number, dx: number) {
-    keys.forEach((key, i) => key.toggleAttribute('data-selected', i === index));
-    if (isCalm()) return;
-    flash(strip);
-    faces.forEach((face, i) => {
-      const self = i === index;
-      if (!self && (!board.offset || Math.abs(index - i) > 1 || keys[i].hasAttribute('data-held'))) return;
-      motions.get(face)?.cancel();
-      const frames = self
-        ? [`translate(${dx}px, 9px) scaleY(0.96)`, 'translateY(-8px)', 'translateY(2px)', 'none']
-        : ['none', `translateY(6px) rotate(${board.offset * 3}deg)`, 'none'];
-      motions.set(face, face.animate(frames.map((transform) => ({ transform })), {
-        delay: self ? 0 : Math.abs(board.offset) * 45, duration: 380, easing: 'ease-out',
-      }));
-    });
-  }
-
-  keys.forEach((key, i) => {
-    let held: number | undefined;
-    let start = 0;
-    let dx = 0;
-    key.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || !e.isPrimary) return;
-      held = e.pointerId;
-      start = e.clientX;
-      dx = 0;
-      motions.get(faces[i])?.cancel();
-      key.dataset.held = '';
-      key.setPointerCapture(held);
-    });
-    key.addEventListener('pointermove', (e) => {
-      if (held !== e.pointerId || isCalm()) return;
-      dx = Math.max(-18, Math.min(18, (e.clientX - start) / 3));
-      key.style.setProperty('--pull', `${dx}px`);
-    });
-    function finish(e: PointerEvent) {
-      if (held !== e.pointerId) return;
-      held = undefined;
-      delete key.dataset.held;
-      key.style.removeProperty('--pull');
-      if (e.type === 'pointerup') release(i, dx);
-    }
-    key.addEventListener('pointerup', finish);
-    key.addEventListener('pointercancel', finish);
-    key.addEventListener('lostpointercapture', finish);
-    // ポインター操作は離した時に済んでいる。キーと支援技術の click だけ受ける。
-    key.addEventListener('click', (e) => e.detail === 0 && release(i, 0));
-  });
-  panel.dataset.ready = '';
 }

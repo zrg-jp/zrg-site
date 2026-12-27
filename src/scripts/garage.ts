@@ -1,13 +1,11 @@
 // ADR-20261223-1216
 // ページ全体で共有する状態。仕掛けどうしは直接呼び合わず、ここを通してつながる。
-import { pulseGate } from '../lib/pulse.ts';
 import { detourById, detours, type DetourId } from '../lib/detours.ts';
 import { detour, KNOB_X, MAX_Y, MIN_Y, presets, trackFromKnobs, type Track } from '../lib/track.ts';
 import { isCalm, recall, storable, store } from './env.ts';
 import { pull, run, type Spring } from './ticker.ts';
 
 interface Events {
-  board: typeof board;
   /** ばねで揺れながら動く途中の形。ページの曲がりはこちらを使う */
   soft: Track;
   found: { id: DetourId; from: { x: number; y: number } };
@@ -27,30 +25,6 @@ export const on = <K extends keyof Events>(type: K, fn: (value: Events[K]) => vo
   bus.addEventListener(type, (e) => fn((e as CustomEvent<Events[K]>).detail));
 export const emit = <K extends keyof Events>(type: K, detail: Events[K]) =>
   void bus.dispatchEvent(new CustomEvent(type, { detail }));
-
-export const board = { lights: 1, offset: 0 };
-export function tune(lights: number, offset: number) {
-  if (board.lights !== lights) extinguish();
-  Object.assign(board, { lights, offset });
-  emit('board', board);
-}
-
-const admit = pulseGate();
-let lit: HTMLElement | undefined;
-let timer = 0;
-function extinguish() {
-  clearTimeout(timer);
-  if (lit) delete lit.dataset.flash;
-  lit = undefined;
-}
-matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', extinguish);
-export function flash(bank: HTMLElement) {
-  if (isCalm() || !admit(performance.now())) return;
-  extinguish();
-  lit = bank;
-  lit.dataset.flash = '';
-  timer = window.setTimeout(extinguish, 460);
-}
 
 // --- レールの形 ---
 const saved = (recall('knobs') ?? '').split(',').map(Number);

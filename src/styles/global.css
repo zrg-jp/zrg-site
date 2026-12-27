@@ -991,7 +991,8 @@ html:not(.js) .parts {
     animation-iteration-count: 1 !important;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
+/* JavaScript 無効時は boot.js が CSS を待たず、遷移先の描画に設定が間に合わないことがある。 */
+@media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
   @view-transition {
     navigation: auto;
   }

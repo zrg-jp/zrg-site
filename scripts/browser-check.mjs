@@ -61,7 +61,7 @@ async function session(name, { width, height, touch = false, calm = false, night
     shot: (label) => page.screenshot({ path: `${SHOTS}/${name}-${label}.png` }),
     async home() {
       await page.goto(BASE);
-      await page.waitForSelector('[data-board][data-ready]');
+      await page.waitForSelector('[data-ball][data-out]');
     },
     async show(selector, gap = 12) {
       const el = page.locator(selector).first();
@@ -182,64 +182,92 @@ const line = (from, to, steps = 6) =>
   }));
 const middle = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
 
+async function signLayout(t, script = true) {
+  const { page } = t;
+  await page.evaluate(() => document.fonts.ready);
+  await t.noOverflow('看板');
+  t.ok('看板がサイト名を掲げる', (await t.text('#sign h1')) === 'Zigzag Runtime Garage');
+  const intro = script ? 'ZRG が作ったツールの見本を動かせます' : 'ZRG が作ったツールの見本と実験メモを紹介します';
+  t.ok('見本の紹介が一文だけ見える', (await page.locator('#sign p:visible').innerText()) === intro);
+  const labels = [script ? '作品を試す' : '作品の見本を見る', '実験メモを読む', script ? '5 本のレールで遊ぶ' : 'レールの図と表を見る'];
+  const links = page.locator('#sign a');
+  t.ok('三つの行き先が読み順どおりに並ぶ', (await links.count()) === 3 && await links.evaluateAll(
+    (els, names) => els.every((a, i) => a.innerText.replace(/\s*→$/, '').trim() === names[i]), labels,
+  ));
+  const boxes = await page.locator('#sign h1, #sign p:visible, #sign a').evaluateAll((els) => {
+    const tab = document.querySelector('[data-pull]').getBoundingClientRect();
+    return els.map((el) => {
+      const { left, top, right, bottom, width, height } = el.getBoundingClientRect();
+      const clear = top >= tab.bottom || left >= tab.right || right <= tab.left;
+      const fits = left >= 0 && right <= innerWidth && bottom <= innerHeight && el.scrollWidth <= el.clientWidth + 1;
+      return { clear, fits, width, height };
+    });
+  });
+  t.ok('全文とリンクが初期画面に収まり、取っ手と重ならない', boxes.every((b) => b.clear && b.fits), JSON.stringify(boxes));
+  t.ok('三つのリンクは 44px 四方以上', boxes.slice(2).every((b) => b.width >= 44 && b.height >= 44));
+  const { width, height } = page.viewportSize();
+  if (width === 1440 || width === 390) {
+    const positions = await page.locator('#work-title, #work h3').evaluateAll((els) => els.slice(0, 2).map((e) => e.getBoundingClientRect().bottom));
+    t.ok('最初の画面に Work と先頭の作品名まで見える', positions.length === 2 && positions.every((y) => y > 0 && y <= height), positions.join());
+  }
+}
+
+async function signLinks(t) {
+  const { page } = t;
+  const destinations = [
+    ['/#work', '#work-title'],
+    ['/#notes', '#notes-title'],
+    ['/notes/detour-race/#計算した結果', '#計算した結果'],
+  ];
+  for (const [i, [href, heading]] of destinations.entries()) {
+    const link = page.locator('#sign a').nth(i);
+    if (t.touch) await link.tap();
+    else {
+      await page.locator('[data-shutter-close]').focus();
+      for (let j = 0; j <= i; j++) await page.keyboard.press('Tab');
+      t.ok(`Tab で ${href} に輪郭が出る`, await link.evaluate((el) => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'));
+      await page.keyboard.press('Enter');
+    }
+    await page.waitForURL((url) => url.origin === BASE && decodeURI(url.pathname + url.hash) === href);
+    // Work は初めから見える。スクロールの途中で「戻る」を押さず、到着まで待つ。
+    await t.until((selector) => {
+      if (window.settledHash !== location.hash) return false;
+      const b = document.querySelector(selector).getBoundingClientRect();
+      const header = document.querySelector('.reader') ?? document.querySelector('.header');
+      return b.top >= header.getBoundingClientRect().bottom && b.bottom <= innerHeight;
+    }, heading);
+    t.ok(`${href} の見出しに着く`, true);
+    if (href === '/#work') await t.until(() => document.querySelector('#work [data-live]'));
+    if (href.startsWith('/notes/')) {
+      const starts = await page.locator('[data-runner]').evaluateAll((balls) => balls.map((b) => b.getAttribute('cx')));
+      t.ok('記事の 5 球はボタンを押すまで出発点にある', starts.length === 5 && new Set(starts).size === 1 && !await page.locator('[data-derby] [data-done]').count());
+    }
+    await page.goBack();
+    await t.until(() => location.pathname === '/' && !location.hash && scrollY === 0);
+    t.ok(`${href} から戻ると看板が見える`, await link.isVisible());
+  }
+}
+
 async function sign(t, touch) {
   const { page } = t;
   await page.addInitScript(() => {
+    addEventListener('scrollend', () => { window.settledHash = location.hash; });
+    if (location.pathname !== '/') return;
     localStorage.setItem('zrg:sound', 'on');
-    window.AudioContext = class { constructor() { throw Error("LP must stay silent"); } };
+    window.AudioContext = class { constructor() { throw Error('LP must stay silent'); } };
   });
   await t.home();
-  t.ok('看板がサイト名を掲げる', (await t.text('h1')) === 'Zigzag Runtime Garage');
+  await signLayout(t);
   t.ok('旧ヒーロー、日報、箱、音の操作を出さない', !await page.locator('[data-race], [data-first], [data-verdict], #about, #ruler, #gears, #log, [data-parts], [data-spill], [data-sound], .edge__hint, a[href="/#about"]').count());
-  const sizes = await page.locator('#sign button, #sign input').evaluateAll((els) => els.map((el) => [el.offsetWidth, el.offsetHeight]));
-  t.ok('文字と操作部は 44px 四方以上', sizes.length === 5 && sizes.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify(sizes));
+  t.ok('看板のボタン、つまみ、豆電球がない', !await page.locator('#sign button, #sign input, [data-lens], .edge__bank').count());
   await t.shot('board');
-  await page.evaluate(() => {
-    window.flashes = [];
-    new MutationObserver((records) => {
-      for (const r of records) if (r.oldValue === null) flashes.push([r.target.closest("[id]").id, performance.now()]);
-    }).observe(document.body, { subtree: true, attributeOldValue: true, attributeFilter: ['data-flash'] });
-  });
-  const z = page.locator('[data-key=Z]');
-  const r = page.locator('[data-key=R]');
-  const g = page.locator('[data-key=G]');
-  if (touch) await z.tap(); else await z.click();
-  t.ok('一灯だけ応答', await page.locator('.board__strip[data-flash] [data-lens]').count() === 1);
-  await t.shot('one');
-  await page.evaluate(() => { for (let i = 0; i < 10; i++) document.querySelector('[data-key=R]').click(); });
-  for (const count of [2, 4, 8]) {
-    await page.locator('#lights').press('ArrowRight');
-    const banks = await page.locator('.board__strip, .edge__bank').evaluateAll((els) => els.map((e) => e.querySelectorAll('[data-lens]').length));
-    t.ok(`全区画と看板に ${count} 灯`, banks.length === 8 && banks.every((n) => n === count));
-  }
-  await page.locator('#offset').press('End');
-  await page.waitForTimeout(550);
-  const start = middle(await r.boundingBox());
-  const pen = await t.pen();
-  await pen.down(start);
-  await pen.move({ x: start.x + 64, y: start.y });
-  t.ok('横引きで沈む', await r.evaluate((key) => getComputedStyle(key.firstElementChild).transform !== 'none'));
-  await pen.up();
-  await t.until(() => !!document.querySelector('[data-key=R][data-selected]'));
-  t.ok('隣が遅れてお辞儀する', await z.evaluate((key) => key.firstElementChild.getAnimations().some((a) => a.effect.getTiming().delay > 0)));
-  await t.shot('offset');
-  await page.locator('#offset').fill('0');
-  t.ok('中央に戻すと揃う', await z.evaluate((key) => getComputedStyle(key.firstElementChild).rotate === '0deg'));
-  await page.waitForTimeout(550);
-  await g.press('Space');
-  t.ok('キーボードでも弾ける', await g.evaluate((key) => key.hasAttribute('data-selected')));
-  await page.waitForTimeout(550);
-  await t.show('#work');
-  await t.until(() => flashes.some(([id]) => id === 'work-metal-frame-renderer'));
-  const starts = await page.evaluate(() => flashes);
-  t.ok('最初の区画だけが応答し、点灯間隔は 500 ms 以上', starts.filter(([id]) => id !== 'sign').length === 1 && starts.every(([, at], i) => !i || at - starts[i - 1][1] >= 500), JSON.stringify(starts));
   await page.keyboard.type('zigzag');
   t.ok('隠し入力でも球は一つ', !await page.locator('.spill').count() && await page.locator('[data-ball]').count() === 1);
+  await signLinks(t);
   if (touch) {
-    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
-    const p = middle(await z.boundingBox());
+    const p = middle(await page.locator('#sign a').first().boundingBox());
     await t.drag(line(p, { x: p.x, y: p.y - 135 }));
-    t.ok('文字上の縦パンを奪わない', await page.evaluate(() => scrollY > 0 && !document.querySelector('[data-held]')));
+    t.ok('リンク上の縦パンを奪わない', await page.evaluate(() => scrollY > 0 && !location.hash));
   }
 }
 
@@ -900,15 +928,12 @@ async function pages(t, touch) {
 async function calm(t) {
   const { page } = t;
   await t.home();
-  await page.locator('#lights').press('End');
-  await page.locator('#offset').press('Home');
-  await page.locator('[data-key=G]').press('Enter');
-  t.ok('動き軽減では輪郭で示し点灯しない', !await page.locator('[data-flash]').count() && await page.locator('[data-selected]').evaluate((k) => getComputedStyle(k).outlineStyle !== 'none'));
+  await signLayout(t);
   t.ok('すべての区画は静止表示', !await page.locator('[data-zone]:not([data-live])').count());
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.locator('[data-key=R]').click();
+  await page.locator('#sign a').first().focus();
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await t.until(() => !document.querySelector('[data-flash]') && !document.querySelector('#sign').getAnimations({ subtree: true }).length);
+  t.ok('動き軽減を切り替えても看板は動かない', await page.locator('#sign').evaluate((el) => !el.getAnimations({ subtree: true }).length));
   await page.locator('[data-shutter-close]').click();
   await page.waitForTimeout(150);
   t.ok('シャッターは動かずに切り替わる', (await page.locator('.shutter__door').boundingBox()).y === 0);
@@ -1025,7 +1050,8 @@ async function phonePlace(t) {
   await t.home();
   const width = page.viewportSize().width;
   await t.show('[data-phone]', 80);
-  await page.waitForTimeout(500);
+  // 区画の点灯で端末が揺れる。傾いた外接矩形で点線の枠との間隔を測らない。
+  await t.until(() => document.querySelector('[data-live] [data-phone] .phone')?.getAnimations().length === 0);
   const place = () =>
     page.evaluate(() => {
       const bench = document.querySelector('.phone-bench');
@@ -1310,6 +1336,7 @@ async function articleBox(t) {
 async function noScript(t) {
   const { page } = t;
   await page.goto(BASE);
+  await signLayout(t, false);
   const shown = await page.locator('h1, h2:not(.sr):not(#shutter-title), h3, .work__text p, .notes a').evaluateAll((els) =>
     els.filter((e) => !e.closest('dialog, [hidden]') && !e.getClientRects().length).map((e) => e.textContent.trim().slice(0, 20)),
   );
@@ -1330,7 +1357,8 @@ async function noScript(t) {
     [...document.querySelectorAll('a[href*="#"]')]
       .filter((a) => a.getClientRects().length)
       .filter((a) => {
-        const id = decodeURIComponent(new URL(a.href).hash.slice(1));
+        if (a.origin !== location.origin || a.pathname !== location.pathname) return false;
+        const id = decodeURIComponent(a.hash.slice(1));
         const target = id && document.getElementById(id);
         return id && (!target || !target.getClientRects().length);
       })
@@ -1344,8 +1372,12 @@ async function noScript(t) {
   }
   t.ok('Tab で止まるのはリンクだけ', [...stops].every((tag) => ['A', 'BODY', 'HTML'].includes(tag)), [...stops].join());
   t.ok('「その場で触れます」はスクリプトなしでは出さず、代わりの案内がある', /JavaScript を有効にすると見本にその場で/.test(await page.locator('#work').innerText()) && !/（その場で触れます）/.test(await page.locator('#work').innerText()));
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
   await t.shot('top');
   await page.screenshot({ path: `${SHOTS}/noscript-full.png`, fullPage: true });
+  await page.locator('#sign a').last().click();
+  await page.waitForURL((url) => decodeURI(url.pathname + url.hash) === '/notes/detour-race/#計算した結果');
+  t.ok('スクリプトなしでレールの図と表が読める', await page.locator('[data-derby] svg').isVisible() && await page.locator('[data-derby] tbody tr').count() === 5 && !await page.locator('[data-derby-go]').isVisible());
 }
 
 /** 何もしていない時に CPU を使わず、スクロール中も滑らかに動くか */
@@ -1487,6 +1519,7 @@ for (const [name, size] of Object.entries(sizes)) {
   }
   jobs.push([`${name}-night`, { ...size, webgl: false, night: true }, night]);
 }
+jobs.push(['narrow320-sign', { width: 320, height: 640, webgl: false }, sign]);
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
 jobs.push(['pc1440-railMeasure', { ...sizes.pc1440, calm: true, webgl: false }, railMeasure]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);

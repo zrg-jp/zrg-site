@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import { beside, chutePath, fromEnd, lengthOf } from '../src/lib/chute.ts';
 import { bow, edgePoints, knobsFromText, pitch, sag, trackFromText } from '../src/lib/curve.ts';
 import { detours } from '../src/lib/detours.ts';
-import { pulseGate } from '../src/lib/pulse.ts';
 import { phrases } from '../src/lib/phrase.ts';
 import { readingLine, Route, type Leg } from '../src/lib/route.ts';
 import { MAX_Y, MIN_Y, presets, simulate, straightTrack, trackFromKnobs } from '../src/lib/track.ts';
@@ -135,7 +134,7 @@ test('読んでいる高さは、先頭で画面の中ほど、終わりでペ�
 test('見出しは、助詞や読点の前では折り返さない', () => {
   assert.deepEqual(phrases('遠回りのレールが、先に着く'), ['遠回りの', 'レールが、', '先に', '着く']);
   assert.deepEqual(phrases('metal-frame-renderer'), ['metal-', 'frame-', 'renderer']);
-  for (const text of ['このサイトの仕掛けと、つくり', '寄り道から', 'ばね看板', 'Work'])
+  for (const text of ['このサイトの仕掛けと、つくり', '寄り道から', '作品を試す', 'Work'])
     assert.equal(phrases(text).join(''), text);
 });
 
@@ -202,9 +201,6 @@ test('JS 無効時に動かない操作部は、html:not(.js) で隠す', () => 
   const css = readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8');
   for (const sel of ['.header__tools', '.btw__asks', '.glyphs__chars', '[data-derby-go]', '.orrery__controls'])
     assert.ok(css.includes(`html:not(.js) ${sel}`), sel);
-  const board = readFileSync(new URL('../src/styles/board.css', import.meta.url), 'utf8');
-  for (const sel of ['.board__keys', '.board__controls', '.board__strip'])
-    assert.ok(board.includes(`html:not(.js) ${sel}`), sel);
 });
 
 test('部品箱の通知は画面に重ねず、読み上げにだけ出し、押す所に重なる間はしまう', () => {
@@ -328,18 +324,23 @@ test('筒の壁は中心線から同じだけ離れ、道のりを戻ると口�
   assert.deepEqual([end.x, end.y, end.dx, end.dy], [500, 600, 0, 1]);
 });
 
-test('看板と区画が交互に要求しても 500 ms 以内は再点灯せず、待ち行列を作らない', () => {
-  const accept = pulseGate();
-  assert.deepEqual([0, 0, 100, 499.99, 500, 999, 1000].map(accept), [true, false, false, false, true, false, true]);
-});
-
-test('トップの看板は無音のボタンと横向きレンジ。旧区画・誘導は置かない', () => {
+test('静止看板から作品、実験メモ、レールの図表へ直接進める', () => {
   const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
   assert.doesNotMatch(read('pages/index.astro'), /Race|Report|Gears|Ruler|about/);
   assert.doesNotMatch(read('layouts/Base.astro'), /race\.css/);
   assert.doesNotMatch(read('scripts/line.ts'), /edge__hint|firstTube/);
   const board = read('components/Board.astro');
   assert.match(board, /<h1[^>]*>{site.name}/);
-  assert.match(board, /<button type="button" data-key/);
-  assert.equal(board.match(/type="range"/g)?.length, 2);
+  assert.doesNotMatch(board, /<button|<input|<Letters/);
+  assert.ok(board.includes('ZRG が作ったツールの見本を動かせます'));
+  assert.deepEqual([...board.matchAll(/<a\s[^>]*href="([^"]+)"/g)].map((m) => m[1]), [
+    '/#work', '/#notes', '/notes/detour-race/#計算した結果',
+  ]);
+  assert.match(read('content/notes/detour-race.mdx'), /^## 計算した結果$/m);
+});
+
+test('JavaScript なしでは見本と図表の閲覧を案内する', () => {
+  const board = readFileSync(new URL('../src/components/Board.astro', import.meta.url), 'utf8');
+  for (const text of ['ZRG が作ったツールの見本と実験メモを紹介します', '作品の見本を見る', 'レールの図と表を見る'])
+    assert.ok(board.includes(text), text);
 });

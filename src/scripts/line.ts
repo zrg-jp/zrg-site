@@ -7,13 +7,12 @@ import { letters } from '../lib/phrase.ts';
 import { readingLine, Route, type Leg } from '../lib/route.ts';
 import { END_Y, KNOB_X, MAX_Y, MIN_Y, START_Y, WIDTH } from '../lib/track.ts';
 import { isCalm, need, recall } from './env.ts';
-import { bend, board, emit, find, flash, gears, journey, log, on, shape } from './garage.ts';
+import { bend, emit, find, gears, journey, log, on, shape } from './garage.ts';
 import { buzz, clack, pluck, relay, setRoll, stopRoll, thud } from './sound.ts';
 import { pull, run, type Spring } from './ticker.ts';
 
 interface Zone {
   el: HTMLElement;
-  bank?: HTMLElement;
   edge: HTMLElement;
   dir: Dir;
   tube: HTMLElement;
@@ -52,29 +51,6 @@ export function setupLine() {
     points: [],
   }));
   if (!zones.length) return;
-
-  if (document.querySelector('[data-board]')) {
-    zones.forEach((z) => {
-      z.bank = document.createElement('span');
-      z.bank.className = 'edge__bank';
-      z.bank.setAttribute('aria-hidden', 'true');
-      z.edge.append(z.bank);
-    });
-    const sync = () => {
-      zones.forEach(({ bank }, i) => {
-        if (!bank) return;
-        bank.style.setProperty('--tilt', `${board.offset * (i % 2 ? -3 : 3)}deg`);
-        if (bank.childElementCount === board.lights) return;
-        bank.replaceChildren(...Array.from({ length: board.lights }, () => {
-          const lens = document.createElement('i');
-          lens.dataset.lens = '';
-          return lens;
-        }));
-      });
-    };
-    on('board', sync);
-    sync();
-  }
 
   let radius = 16;
   let inset = 0.03;
@@ -123,11 +99,6 @@ export function setupLine() {
         const p = z.points[Math.round((KNOB_X[k] / WIDTH) * (z.points.length - 1))];
         for (const c of peg.children) c.setAttribute('d', `M${(p.x * 1000).toFixed(1)} ${(p.y * 100).toFixed(1)}h.01`);
       });
-      if (z.bank) {
-        const mid = z.points[Math.floor(z.points.length / 2)];
-        z.bank.style.left = `${mid.x * 100}%`;
-        z.bank.style.top = `${mid.y * 100}%`;
-      }
       // 球の中心は、レールの面から垂直に浮かせる
       const px = z.points.map((p) => ({ x: p.x * w, y: p.y * h + y }));
       const path = px.map((p, k) => {
@@ -257,9 +228,6 @@ export function setupLine() {
     for (let i = 0; i < zones.length; i++) {
       const own = i * 2;
       const passed = at.leg > own || (at.leg === own && at.t > 0.97);
-      // 区画の照明は初回だけ。レンズは再訪時も、自分の区画を渡った時だけ応答する。
-      const bank = zones[i].bank;
-      if (bank && passed && at.leg <= own + 1 && !jumped && before.leg === own && before.t <= 0.97 && top > 0) flash(bank);
       if (passed) light(i, jumped || i * 2 < at.leg - 1);
       if (at.leg !== own || before.leg !== own || jumped) continue;
       KNOB_X.forEach((x, k) => {

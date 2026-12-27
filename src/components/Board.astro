@@ -1,42 +1,25 @@
 ---
+// ADR-20261227-1307
 import { site } from '../data/site.ts';
 import '../styles/board.css';
-
-const faces = {
-  Z: 'M6 5H94V27L46 74H94V95H6V73L54 26H6Z',
-  R: 'M8 5H62Q93 5 93 36Q93 56 74 64L96 95H65L47 68H34V95H8ZM34 26V47H58Q67 47 67 36Q67 26 58 26Z',
-  G: 'M93 23L75 39Q66 26 52 26A24 24 0 1 0 52 74Q64 74 70 69V63H51V44H94V82Q76 97 51 97A47 47 0 1 1 51 3Q79 3 93 23Z',
-};
 ---
 
-<section id="sign" class="board" data-board aria-labelledby="site-title">
-  <h1 id="site-title">{site.name}</h1>
-  <div class="board__keys">
-    {
-      Object.entries(faces).map(([key, d]) => (
-        <button type="button" data-key={key} aria-label={`${key} を弾く`}>
-          <span>
-            <svg viewBox="0 0 100 110" aria-hidden="true">
-              <path d={d} transform="translate(0 9)" fill="#152867" />
-              <path d={d} transform="translate(0 5)" fill="#315dee" />
-              <path d={d} fill="#fff9df" />
-            </svg>
-          </span>
-        </button>
-      ))
-    }
+<section id="sign" class="board wrap" aria-labelledby="site-title">
+  <div>
+    <h1 id="site-title">{site.name}</h1>
+    <p class="js-only">ZRG が作ったツールの見本を動かせます</p>
+    <p class="nojs-only">ZRG が作ったツールの見本と実験メモを紹介します</p>
   </div>
-  <div class="board__strip" aria-hidden="true">
-    {Array.from({ length: 8 }, (_, i) => <i data-lens={i === 0} />)}
-  </div>
-  <div class="board__controls">
-    <div>
-      <label for="lights">灯り</label><output for="lights">1</output>
-      <input id="lights" type="range" min="0" max="3" value="0" aria-valuetext="1 灯" />
-    </div>
-    <div>
-      <label for="offset">ずれ</label><output for="offset">0</output>
-      <input id="offset" type="range" min="-4" max="4" value="0" />
-    </div>
-  </div>
+  <nav aria-label="作品と実験メモ">
+    <a class="board__primary" href="/#work">
+      <span class="js-only">作品を試す</span>
+      <span class="nojs-only">作品の見本を見る</span>
+    </a>
+    <a href="/#notes"><span>実験メモを読む</span> <span aria-hidden="true">→</span></a>
+    <a href="/notes/detour-race/#計算した結果">
+      <span class="js-only">5 本のレールで遊ぶ</span>
+      <span class="nojs-only">レールの図と表を見る</span>
+      <span aria-hidden="true">→</span>
+    </a>
+  </nav>
 </section>
