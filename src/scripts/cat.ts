@@ -48,14 +48,16 @@ export function setupCat() {
   const bedButton = need<HTMLButtonElement>(document, '[data-cat-bed]');
   const g = canvas.getContext('2d')!;
 
-  /** 寝床の、いまの画面での位置。引っ込んでいる間の translate は、寝床の居場所ではないので除く */
+  /** 画面に固定した寝床の定位置。退避中の translate や押した時の scale が乗らない配置を読む */
+  const bedArea = () => ({
+    left: bedButton.offsetLeft,
+    top: bedButton.offsetTop,
+    width: bedButton.offsetWidth,
+    height: bedButton.offsetHeight,
+  });
   const bedPoint = (): Point => {
-    const r = bedButton.getBoundingClientRect();
-    // translate は 'none'、'0px'（1 値）、'0px 130px'（2 値）のどれでも返る。読めない値は 0 として、四角そのものを正とする
-    const [dx = 0, dy = 0] = getComputedStyle(bedButton)
-      .translate.split(/\s+/)
-      .map((v) => (/^-?[\d.]+px$/.test(v) ? parseFloat(v) : 0));
-    return { x: r.left - dx + r.width * SEAT.x, y: r.top - dy + r.height * SEAT.y };
+    const r = bedArea();
+    return { x: r.left + r.width * SEAT.x, y: r.top + r.height * SEAT.y };
   };
   /** 画面の、猫が立てる範囲の右端と下端。スマホのアドレスバーが伸び縮みしても、見えている範囲に合わせる */
   const viewW = () => Math.min(document.documentElement.clientWidth, visualViewport ? visualViewport.offsetLeft + visualViewport.width : Infinity);
@@ -462,10 +464,8 @@ export function setupCat() {
   fit();
   watchOverlap(
     () => {
-      if (!bedButton.offsetWidth) return null;
-      const at = bedPoint();
-      const [w, h] = [bedButton.offsetWidth, bedButton.offsetHeight];
-      return { left: at.x - w * SEAT.x, top: at.y - h * SEAT.y, width: w, height: h };
+      const r = bedArea();
+      return r.width ? r : null;
     },
     (over) => {
       covering = over;

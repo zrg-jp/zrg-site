@@ -3212,6 +3212,26 @@ async function catViewport(t) {
     const g = await gap();
     t.ok(`画面の高さが ${height}px になっても、猫は寝床の上にいて、寝床は画面の中`, Math.abs(g.dx) < 3 && Math.abs(g.dy) < 3 && g.bottom <= height, JSON.stringify(g));
   }
+  // 見本のサイドバーを閉じている間、透明なボタンは操作できない。390px 幅では寝床の右端と重なる。
+  const veil = await page.locator('[data-veil]').evaluate((e) => {
+    const bed = document.querySelector('[data-cat-bed]');
+    const r = e.getBoundingClientRect();
+    scrollBy({ top: r.top + r.height / 2 - bed.offsetTop, behavior: 'instant' });
+    return r.left < bed.offsetLeft + bed.offsetWidth && getComputedStyle(e).pointerEvents === 'none';
+  });
+  await page.waitForTimeout(600);
+  const corners = () => page.locator('[data-cat-bed]:visible, [data-parts]:visible').count();
+  t.ok('押せない透明なボタンでは、寝床も部品箱も出ている', veil && (await corners()) === 2);
+  // タップに伴う自動スクロールを避け、位置が同じまま操作の可否だけが変わる場合を確かめる。
+  await page.locator('[data-fab]').evaluate((e) => {
+    e.focus({ preventScroll: true });
+    e.click();
+  });
+  await page.waitForTimeout(600);
+  t.ok('ボタンを押せる間は、寝床と部品箱がしまわれる', (await corners()) === 0);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);
+  t.ok('サイドバーを閉じると、スクロールしなくても両方戻る', (await corners()) === 2);
   await page.goto(`${BASE}/notes/about-this-site/`);
   await page.waitForTimeout(1200);
   const total = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -3224,6 +3244,39 @@ async function catViewport(t) {
     if (await page.evaluate(() => document.querySelector('[data-cat-bed]').hasAttribute('data-shy'))) hidden++;
   }
   t.ok('記事の本文を読み進めても、寝床と猫は、本文に重なっただけでは隠れない', steps >= 4 && hidden === 0, `${hidden}/${steps}`);
+}
+
+/** スクロール中にアドレスバーが動き、resize が来ないまま寝床と操作部の重なりが変わる。 */
+async function catToolbar(t) {
+  const { page } = t;
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  const bed = page.locator('[data-cat-bed]');
+  await page.locator('[data-slow]').evaluate((e) => {
+    const b = document.querySelector('[data-cat-bed]');
+    const r = e.getBoundingClientRect();
+    scrollBy({ top: r.top + r.height / 2 - b.offsetTop - b.offsetHeight / 2, behavior: 'instant' });
+  });
+  await bed.waitFor({ state: 'hidden', timeout: 3000 });
+  // 3px のスクロールだけなら操作部はまだ元の寝床の位置にある。寝床の方を移動させる。
+  for (const bottom of [100, 6, 100]) {
+    await page.evaluate((bottom) => {
+      for (const e of document.querySelectorAll('[data-cat-bed], [data-cat-lip]')) e.style.bottom = `${bottom}px`;
+      scrollBy({ top: 3, behavior: 'instant' });
+    }, bottom);
+    await page.waitForTimeout(750);
+    const state = await page.evaluate(() => {
+      const b = document.querySelector('[data-cat-bed]');
+      const control = document.querySelector('[data-slow]').getBoundingClientRect();
+      const over = control.bottom > b.offsetTop && control.top < b.offsetTop + b.offsetHeight;
+      const visible = ['[data-cat-bed]', '[data-cat-lip]', '[data-cat]'].map((s) => getComputedStyle(document.querySelector(s)).visibility === 'visible');
+      return { over, visible };
+    });
+    t.ok(`寝床の下端が ${bottom}px に動くと、操作部と重なる間だけ猫ごとしまう`, state.over === (bottom === 6) && state.visible.every((v) => v !== state.over), JSON.stringify(state));
+  }
+  await bed.tap();
+  await cat.until(t, 'sit');
+  t.ok('戻ってきた寝床をタップして猫を起こせる', (await cat.mode(page)) === 'sit');
 }
 
 /**
@@ -3432,6 +3485,7 @@ jobs.push(['pc1440-catScroll', { ...sizes.pc1440, webgl: false }, catScroll]);
 jobs.push(['sp390-cat', { ...sizes.sp390, webgl: false }, catTouch]);
 jobs.push(['sp390-catRoam', { ...sizes.sp390, webgl: false }, catRoam]);
 jobs.push(['sp390-catViewport', { ...sizes.sp390, webgl: false }, catViewport]);
+jobs.push(['sp390-catToolbar', { ...sizes.sp390, webgl: false }, catToolbar]);
 jobs.push(['sp390-catIos', { ...sizes.sp390, webgl: false }, catIos]);
 jobs.push(['pc1440-catWarp', { ...sizes.pc1440, webgl: false }, catWarp]);
 jobs.push(['calm1440-cat', { ...sizes.pc1440, webgl: false, calm: true }, catCalm]);
