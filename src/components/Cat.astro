@@ -1,0 +1,30 @@
+---
+// 画面の左下で、古タイヤの寝床に丸まっている猫。押すと起きて、カーソルを追いかける。
+// 寝床は SVG、猫は Canvas（src/scripts/cat-draw.ts）。手前の縁だけを猫の上に重ね、猫を中に入れる。
+const tread = Array.from({ length: 23 }, (_, i) => {
+  const a = Math.PI * (0.94 - (i / 22) * 0.88);
+  return `${(66 + Math.cos(a) * 60.5).toFixed(1)} ${(36 + Math.sin(a) * 25 + (i % 2 ? 14.5 : 5.5)).toFixed(1)}`;
+}).join('L');
+const wall = 'M4 36C4 50 32 61.5 66 61.5S128 50 128 36V54C128 68 100 80 66 80S4 68 4 54Z';
+---
+
+<button class="cat-bed" type="button" data-cat-bed aria-label="寝ている猫を起こす">
+  <svg viewBox="0 0 132 84" aria-hidden="true" focusable="false">
+    <path class="bed__tyre" d="M4 36C4 22 32 10.5 66 10.5S128 22 128 36V54C128 68 100 80 66 80S4 68 4 54Z"></path>
+    <ellipse class="bed__top" cx="66" cy="36" rx="62" ry="25.5"></ellipse>
+    <ellipse class="bed__hole" cx="66" cy="35" rx="45" ry="17"></ellipse>
+    <path class="bed__cushion" d="M22 39C17 31 25 25 33 26C36 19 48 17 54 21C60 15 73 15 78 21C85 17 97 20 99 26C108 25 115 32 110 39C104 48 88 52 66 52S28 48 22 39Z"></path>
+    <path class="bed__fold" d="M33 26c1 3 3 5 6 6M54 21c0 3 1 5 3 7M78 21c0 3-1 5-3 7M99 26c-1 3-3 5-6 6"></path>
+  </svg>
+</button>
+<div class="cat" data-cat data-mode="sleep" popover="manual" aria-hidden="true">
+  <div class="cat__body"><canvas></canvas></div>
+  <span class="cat__z"><i>z</i><i>Z</i><i>z</i></span>
+</div>
+<svg class="cat-lip" data-cat-lip viewBox="0 0 132 84" aria-hidden="true" focusable="false">
+  <path class="bed__top bed__top--front" d="M4 36C4 50 32 61.5 66 61.5S128 50 128 36L111 35C111 44.5 91 52 66 52S21 44.5 21 35Z"></path>
+  <path class="bed__tyre" d={wall}></path>
+  <path class="bed__tread" d={`M${tread}`}></path>
+  <path class="bed__edge" d="M21 35C21 44.5 41 52 66 52S111 44.5 111 35"></path>
+  <path class="bed__shine" d="M13 45C20 53 36 57.5 52 58.8"></path>
+</svg>

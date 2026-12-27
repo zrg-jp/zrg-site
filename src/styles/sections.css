@@ -38,6 +38,12 @@ input[type='text'] {
 .work .head {
   margin-bottom: clamp(40px, 5vw, 80px);
 }
+@media (min-width: 761px) {
+  /* 初期画面の左下にいる猫の右から作品名を読めるようにする */
+  .js .work__title {
+    padding-left: max(0px, calc(var(--bed-w) + 20px - var(--pl)));
+  }
+}
 .work__title h3 {
   font-size: clamp(2.5rem, 6.6vw, 6.4rem);
   line-height: 1.05;

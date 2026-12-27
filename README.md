@@ -65,7 +65,10 @@ Work を増やすときは、`src/data/site.ts` の `works` に足し、実演�
 | スマホ、横からの質問、字形 | `src/scripts/phone.ts`、`btw.ts`、`glyphs.ts` |
 | シャッターとスプレー | `src/scripts/shutter.ts` |
 | 記事の読み進み、記事の中のレース、404 | `src/scripts/reader.ts`、`derby.ts`、`lost.ts`、`src/lib/track.ts` |
+| 左下の寝床の猫と、押す所に重なると寝床や部品箱をしまう処理 | `src/components/Cat.astro`、`src/scripts/cat.ts`、`cat-draw.ts`、`shy.ts`、`src/lib/cat*.ts`、`blob.ts` |
 | トップ以外の部品箱と音 | `src/scripts/box.ts`、`balls.ts`、`sound.ts` |
+
+左下のタイヤで寝ている猫を起こすと、カーソルや指で触れた所を追いかけます。レールのつまみやシャッターを引くとレンチをくわえて手伝い、天体模型を回すとそばで眺めます。もう一度寝床を押すか、Esc キーで寝床に戻せます。
 
 ページを下る一球が区画に届くと照明が点きます。動きを減らす設定では初めから全区画を照らし、球は区画ごとに置きます。WebGL が使えない環境では天体模型の実画像を表示します。JavaScript が無効のときは、看板から作品の見本、実験メモ、レールの図と表を案内します。
 

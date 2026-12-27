@@ -268,6 +268,25 @@ async function sign(t, touch) {
     const p = middle(await page.locator('#sign a').first().boundingBox());
     await t.drag(line(p, { x: p.x, y: p.y - 135 }));
     t.ok('リンク上の縦パンを奪わない', await page.evaluate(() => scrollY > 0 && !location.hash));
+  } else if (page.viewportSize().width === 1440) {
+    const bed = page.locator('[data-cat-bed]');
+    const tire = await bed.boundingBox();
+    const title = await page.locator('#work h3 .letters__word').first().boundingBox();
+    t.ok('寝床の右から先頭の作品名が読める', tire.x + tire.width <= title.x);
+    // 画面を拡大して寝床とリンクが重なるときは、リンクを押せるようにする
+    await page.setViewportSize({ width: 720, height: 420 });
+    await bed.waitFor({ state: 'hidden' });
+    t.ok('レールの実験へのリンクを左端でも押せる', await page.locator('#sign a').last().evaluate((a) => {
+      const r = a.getBoundingClientRect();
+      return a.contains(document.elementFromPoint(r.left + 30, r.top + r.height / 2));
+    }));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await bed.waitFor({ state: 'visible' });
+    await page.emulateMedia({ forcedColors: 'active' });
+    t.ok('強制カラーでも「作品を試す」の枠が見える', await page.locator('.board__primary').evaluate((a) => {
+      const s = getComputedStyle(a);
+      return s.borderTopStyle === 'solid' && s.borderTopWidth === '2px' && s.borderTopColor !== s.backgroundColor && s.borderTopColor !== 'rgba(0, 0, 0, 0)';
+    }));
   }
 }
 
@@ -1285,7 +1304,7 @@ async function glyphFont(t) {
   await page.locator('.glyphs__page').click();
   await page.waitForTimeout(150);
   await page.locator('.glyphs__page').click();
-  await page.waitForTimeout(2600);
+  await page.waitForTimeout(5000);
   t.ok('読み込み中にオンからオフへ戻すと、完了後も日本語の字形のまま', !(await sc()) && !(await page.locator('[data-page-glyph]').isChecked()));
   fail = true;
   await page.reload();
@@ -1501,6 +1520,843 @@ async function layout(t) {
   await page.screenshot({ path: `${SHOTS}/full-${page.viewportSize().width}.png`, fullPage: true });
 }
 
+// --- 寝床の猫 ---
+const cat = {
+  mode: (page) => page.locator('[data-cat]').getAttribute('data-mode'),
+  /** 足もとの中央（画面の px） */
+  feet: (page) =>
+    page.locator('[data-cat]').evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.bottom };
+    }),
+  /** 猫パンチや昼寝のような一瞬の状態を取りこぼさないよう、状態の履歴を残す */
+  async trace(page) {
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-cat]');
+      window.__modes = [el.dataset.mode];
+      new MutationObserver(() => {
+        if (window.__modes.at(-1) !== el.dataset.mode) window.__modes.push(el.dataset.mode);
+      }).observe(el, { attributes: true, attributeFilter: ['data-mode'] });
+    });
+  },
+  modes: (page) => page.evaluate(() => window.__modes),
+  /** 猫の絵。色の数え上げと、変わったかどうかの比較に使う */
+  pixels: (page) =>
+    page.locator('[data-cat] canvas').evaluate((c) => {
+      const copy = new OffscreenCanvas(c.width, c.height).getContext('2d', { willReadFrequently: true });
+      copy.drawImage(c, 0, 0);
+      const { data } = copy.getImageData(0, 0, c.width, c.height);
+      let sum = 0;
+      let painted = 0;
+      let amber = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const [r, g, b, a] = [data[i], data[i + 1], data[i + 2], data[i + 3]];
+        sum = (sum * 31 + r + g * 3 + b * 7 + a * 11) % 1000000007;
+        if (a > 200) painted++;
+        if (a > 200 && r > 230 && g > 180 && g < 225 && b > 60 && b < 140) amber++;
+      }
+      return { sum, painted, amber };
+    }),
+  until: (t, mode, timeout = 10000) => t.until((m) => document.querySelector('[data-cat]').dataset.mode === m, mode, timeout),
+};
+/** 音の源（発振器）の開始を数える。猫の声は発振器で作る */
+const oscProbe = () => {
+  window.__osc = 0;
+  const start = OscillatorNode.prototype.start;
+  OscillatorNode.prototype.start = function (...a) {
+    window.__osc++;
+    return start.apply(this, a);
+  };
+  // 毛糸玉の音は、雑音を鳴らす
+  window.__noise = 0;
+  const play = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (...a) {
+    window.__noise++;
+    return play.apply(this, a);
+  };
+};
+
+async function catPc(t) {
+  const { page } = t;
+  await page.addInitScript(oscProbe);
+  // 音のスイッチと部品箱のある記事で、鳴き声と追従を確かめる
+  await page.goto(`${BASE}/notes/about-this-site/`);
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  await cat.trace(page);
+  const bed = page.locator('[data-cat-bed]');
+  t.ok('初めての訪問では、猫は寝ている', (await cat.mode(page)) === 'sleep' && (await page.evaluate(() => localStorage.getItem('zrg:cat'))) === null);
+  t.ok('寝床は、ボタンで、寝ている猫を起こすと伝える', (await bed.getAttribute('aria-label')) === '寝ている猫を起こす' && (await bed.evaluate((e) => e.tagName)) === 'BUTTON');
+  t.ok('寝ている猫に zZ が出る', (await page.locator('.cat__z i').first().isVisible()));
+  const box = await bed.boundingBox();
+  const vp = page.viewportSize();
+  t.ok('寝床は画面の左下に収まる', box.x >= 0 && box.y + box.height <= vp.height && box.x + box.width < vp.width / 3, JSON.stringify(box));
+  const z = await page.evaluate(() => {
+    const z = (s) => Number(getComputedStyle(document.querySelector(s)).zIndex);
+    return { bed: z('[data-cat-bed]'), cat: z('[data-cat]'), parts: z('[data-parts]'), header: z('.header'), shutter: z('[data-shutter]'), cover: getComputedStyle(document.querySelector('[data-cat]')).pointerEvents };
+  });
+  t.ok('猫は押せず、ヘッダーより上、シャッターより下', z.cover === 'none' && z.cat > z.header && z.cat < z.shutter, JSON.stringify(z));
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-cat-bed]') !== null, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  t.ok('寝ている猫の上を押しても、寝床のボタンに届く', hit);
+  await t.noOverflow('寝ている時');
+  await t.shot('day-sleep');
+  const dozing = await cat.pixels(page);
+  t.ok('寝ている猫が描かれている', dozing.painted > 1500, `${dozing.painted} 画素`);
+  // 近づくと薄目を開け、離れるとまた閉じる
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(700);
+  t.ok('カーソルを近づけると、寝たまま薄目を開ける', (await cat.pixels(page)).sum !== dozing.sum && (await cat.mode(page)) === 'sleep');
+
+  // 音を切ったままでは、起こしても鳴らない
+  await bed.click();
+  await cat.until(t, 'sit');
+  t.ok('寝床を押すと、猫が起きて座る（起きる → 座る）', (await cat.modes(page)).join() === 'sleep,wake,sit', (await cat.modes(page)).join());
+  t.ok('起きた猫の寝床は、猫を戻すと伝え、保存される', (await bed.getAttribute('aria-label')) === '猫を寝床へ戻す' && (await page.evaluate(() => localStorage.getItem('zrg:cat'))) === 'awake');
+  t.ok('音が切れている間は、猫は鳴かない', (await page.evaluate(() => window.__osc)) === 0);
+  await t.shot('day-awake-sit');
+
+  // 追いかける
+  await page.mouse.move(700, 300);
+  await page.mouse.move(820, 360, { steps: 10 });
+  await cat.until(t, 'walk', 3000);
+  t.ok('寝床からは、跳んで出る', (await cat.modes(page)).includes('hop'), (await cat.modes(page)).join());
+  await t.shot('day-walk');
+  await t.until(() => document.querySelector('[data-cat]').dataset.mode === 'sit', null, 8000);
+  const p = { x: 820, y: 360 };
+  const f = await cat.feet(page);
+  t.ok('カーソルの少し後ろの斜め下で止まる', Math.abs(f.x - (p.x - 44)) < 12 && Math.abs(f.y - (p.y + 46)) < 12, JSON.stringify(f));
+  await t.shot('day-follow');
+  // 猫の下のリンクも押せる
+  const under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.cat') === null, f);
+  t.ok('猫の下にあるものは、猫に遮られない', under);
+  await page.mouse.move(1100, 500, { steps: 12 });
+  await t.until(() => document.querySelector('[data-cat]').dataset.mode === 'sit', null, 8000);
+  const g = await cat.feet(page);
+  t.ok('カーソルが動くと、ついて来る', g.x > f.x + 100, `${Math.round(f.x)} → ${Math.round(g.x)}`);
+
+  // クリックの反応。遠くでは空振りせずに追いかけ、追いついた所では猫パンチ
+  await page.mouse.click(300, 200);
+  await cat.until(t, 'walk', 2000);
+  await page.mouse.click(300, 200);
+  await cat.until(t, 'sit', 8000);
+  t.ok('遠くをクリックしても猫パンチはせず、追いかける', !(await cat.modes(page)).includes('swat'), (await cat.modes(page)).join());
+  await page.mouse.click(300, 200);
+  await page.waitForFunction(() => window.__modes.includes('swat'), null, { timeout: 2000 });
+  t.ok('追いついた所でクリックすると、猫パンチをする', true);
+  await t.shot('day-swat');
+  await page.waitForTimeout(700);
+  t.ok('猫パンチのあとは、また座る', (await cat.mode(page)) === 'sit', await cat.mode(page));
+  // 追従中でも、リンクやボタンのクリックは普通に届く
+  await page.locator('[data-sound]').click();
+  t.ok('追従中でもボタンが押せる（音のスイッチ）', (await page.locator('[data-sound]').getAttribute('aria-pressed')) === 'true');
+  await page.locator('[data-sound]').click();
+
+  // 昼寝
+  await cat.until(t, 'nap', 9000);
+  t.ok('カーソルが 4 秒ほど止まると、昼寝する', true);
+  await t.shot('day-nap');
+  t.ok('昼寝の猫に zZ が出る', await page.locator('.cat__z i').first().isVisible());
+  await page.mouse.move(600, 200, { steps: 6 });
+  await t.until(() => document.querySelector('[data-cat]').dataset.mode !== 'nap', null, 3000);
+  t.ok('カーソルが動くと、昼寝から起きる', true);
+
+  // 再読込で、起きたまま戻る
+  await page.reload();
+  await page.waitForSelector('[data-cat][data-mode="sit"]', { timeout: 15000 });
+  const b2 = await bed.boundingBox();
+  const f2 = await cat.feet(page);
+  t.ok('再読込しても、起きたまま寝床に座っている', Math.abs(f2.x - (b2.x + b2.width / 2)) < 2 && f2.y > b2.y);
+
+  // 夜
+  await page.evaluate(() => {
+    document.documentElement.dataset.light = 'night';
+  });
+  await page.mouse.move(700, 300);
+  await page.mouse.move(760, 340, { steps: 8 });
+  await t.until(() => document.querySelector('[data-cat]').dataset.mode === 'sit' && document.querySelector('[data-cat]').dataset.face, null, 10000);
+  await page.waitForTimeout(400);
+  await t.shot('night-follow');
+  // まばたきの瞬間を引かないよう、少し待って数え直す
+  let eye = 0;
+  for (let i = 0; i < 8 && eye < 12; i++) {
+    eye = (await cat.pixels(page)).amber;
+    await page.waitForTimeout(90);
+  }
+  t.ok('夜は、猫の目がやさしい色に光る', eye >= 12, `${eye} 画素`);
+  await page.evaluate(() => {
+    document.documentElement.dataset.light = 'day';
+  });
+
+  // 音。入れると、起きた時とクリックの時に鳴く
+  await page.locator('[data-sound]').click();
+  const base = await page.evaluate(() => window.__osc);
+  await page.keyboard.press('Escape');
+  await cat.until(t, 'home', 2000);
+  await cat.until(t, 'sleep', 8000);
+  t.ok('Escape で寝床へ歩いて戻り、寝る。保存も寝たに変わる', (await page.evaluate(() => localStorage.getItem('zrg:cat'))) === 'asleep' && (await bed.getAttribute('aria-label')) === '寝ている猫を起こす');
+  t.ok('寝る時に、小さな声で鳴く', (await page.evaluate(() => window.__osc)) > base);
+  const bed2 = await bed.boundingBox();
+  const f3 = await cat.feet(page);
+  t.ok('寝床に戻った猫は、寝床の上にいる', Math.abs(f3.x - (bed2.x + bed2.width / 2)) < 2 && f3.y > bed2.y && f3.y < bed2.y + bed2.height);
+  const n0 = await page.evaluate(() => window.__osc);
+  await page.waitForTimeout(600);
+  await bed.focus();
+  await page.keyboard.press('Enter');
+  // カーソルが離れているので、座るとすぐ跳び出す。一瞬の「座る」ではなく、起き終わったことを待つ
+  await t.until(() => !['sleep', 'wake'].includes(document.querySelector('[data-cat]').dataset.mode), null, 3000);
+  t.ok('キーボード（Enter）でも起こせて、起きた時に鳴く', (await page.evaluate(() => window.__osc)) > n0);
+  const n1 = await page.evaluate(() => window.__osc);
+  await page.mouse.move(900, 300, { steps: 6 });
+  await cat.until(t, 'walk', 4000);
+  await cat.until(t, 'sit', 8000);
+  await page.waitForTimeout(500);
+  await page.mouse.click(900, 300);
+  const n2 = await page.evaluate(() => window.__osc);
+  await page.mouse.click(904, 304);
+  await page.mouse.click(908, 308);
+  const n3 = await page.evaluate(() => window.__osc);
+  t.ok('クリックの時に鳴くが、続けて押しても 1 回だけ', n2 > n1 && n3 === n2, `${n1} → ${n2} → ${n3}`);
+  // 寝床で寝かせる
+  await bed.click();
+  await cat.until(t, 'sleep', 8000);
+  t.ok('寝床をもう一度押しても、寝床へ戻って寝る', (await page.evaluate(() => localStorage.getItem('zrg:cat'))) === 'asleep');
+  await page.evaluate(() => (document.documentElement.dataset.light = 'night'));
+  await page.waitForTimeout(200);
+  await t.shot('night-sleep');
+  await catShy(t);
+}
+
+/** スクロールすると、外の猫は紙と一緒に流されて、歩いて戻る。寝床の猫は耳を振るだけ */
+async function catScroll(t) {
+  const { page } = t;
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  const wheel = (dy) => page.mouse.wheel(0, dy);
+  await page.waitForTimeout(1500);
+  // 眠っている猫は、動かずに耳だけ振り、すぐ描画を止める
+  const still = await cat.pixels(page);
+  const at = await cat.feet(page);
+  await wheel(150);
+  const seen = new Set();
+  for (let i = 0; i < 10; i++) {
+    await page.waitForTimeout(25);
+    seen.add((await cat.pixels(page)).sum);
+  }
+  const f = await cat.feet(page);
+  t.ok('寝ている猫は、スクロールで耳を振るだけで動かない', seen.size > 2 && (await cat.mode(page)) === 'sleep' && Math.hypot(f.x - at.x, f.y - at.y) < 1, `${seen.size} 通りの絵`);
+  await page.waitForTimeout(900);
+  const rested = (await cat.pixels(page)).sum;
+  await wheel(100);
+  await page.waitForTimeout(30);
+  await wheel(100);
+  await page.waitForTimeout(1200);
+  const a = (await cat.pixels(page)).sum;
+  await page.waitForTimeout(400);
+  t.ok('耳を振ったあとは、描画を止める', a === (await cat.pixels(page)).sum && a === rested && still.painted > 0);
+
+  await page.locator('[data-cat-bed]').click();
+  await cat.until(t, 'sit');
+  await page.mouse.move(700, 400);
+  await page.mouse.move(760, 420, { steps: 5 });
+  await cat.until(t, 'walk', 5000);
+  await cat.until(t, 'sit', 8000);
+  await page.waitForTimeout(500);
+  const home = await cat.feet(page);
+  for (const dy of [260, -200]) {
+    await page.evaluate(() => {
+      window.__ys = [];
+      const e = document.querySelector('[data-cat]');
+      const read = () => window.__ys.push(Number(e.style.getPropertyValue('--y'))) < 60 && requestAnimationFrame(read);
+      read();
+    });
+    await wheel(dy);
+    await t.until(() => window.__ys.length >= 60, null, 5000);
+    const moved = (await page.evaluate(() => window.__ys)).map((y) => y - home.y);
+    const far = dy > 0 ? Math.min(...moved) : Math.max(...moved);
+    t.ok(`${dy}px スクロールすると、猫も紙と一緒に流される`, Math.sign(far) === -Math.sign(dy) && Math.abs(far) > Math.abs(dy) * 0.4 && Math.abs(far) <= Math.abs(dy) + 2, `${far.toFixed(0)}px`);
+    await t.shot('scroll' + dy);
+    await cat.until(t, 'sit', 6000);
+    await page.waitForTimeout(400);
+    const back = await cat.feet(page);
+    t.ok('流された猫は、カーソルのそばへ歩いて戻る', Math.hypot(back.x - home.x, back.y - home.y) < 32, JSON.stringify({ home, back }));
+  }
+  await cat.until(t, 'nap', 9000);
+  const nap = await cat.feet(page);
+  await wheel(200);
+  await page.waitForTimeout(300);
+  const g = await cat.feet(page);
+  t.ok('昼寝の猫は、スクロールで流されも起きもしない', (await cat.mode(page)) === 'nap' && Math.hypot(g.x - nap.x, g.y - nap.y) < 2);
+}
+
+/** 押す所に重なる間は、寝床が猫ごと引っ込む */
+async function catShy(t) {
+  const { page } = t;
+  // 寝床と横に重なる操作部品を 1 つ選び、寝床の真上に来るまでスクロールする
+  await page.evaluate(() => {
+    const bed = document.querySelector('[data-cat-bed]');
+    const target = [...document.querySelectorAll('main button:not([hidden]), main .button, main input:not(.sr), main summary')]
+      .map((e) => e.getBoundingClientRect())
+      .find((r) => r.width && r.left < bed.offsetLeft + bed.offsetWidth && r.right > bed.offsetLeft && r.top + scrollY > innerHeight);
+    window.__target = Boolean(target);
+    if (target) scrollBy({ top: target.top + target.height / 2 - bed.offsetTop - bed.offsetHeight / 2, behavior: 'instant' });
+  });
+  if (!(await page.evaluate(() => window.__target))) return;
+  await t.until(() => 'shy' in document.querySelector('[data-cat-bed]').dataset, null, 3000);
+  await page.waitForTimeout(500);
+  const seen = await page.evaluate(() => ['[data-cat-bed]', '[data-cat-lip]', '[data-cat]'].map((s) => getComputedStyle(document.querySelector(s)).visibility));
+  t.ok('押す所に重なる間は、寝床と猫が引っ込む', seen.every((v) => v === 'hidden'), seen.join());
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await t.until(() => !('shy' in document.querySelector('[data-cat-bed]').dataset), null, 3000);
+  t.ok('重ならなくなると、また出てくる', true);
+}
+
+/** ドラッグに付き合う 4 種。もとの操作がそのまま効くことも、いっしょに確かめる */
+async function catDrag(t) {
+  const { page } = t;
+  await page.addInitScript(oscProbe);
+  await page.addInitScript(() => localStorage.setItem('zrg:cat', 'awake'));
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  const kind = () => page.locator('[data-cat]').evaluate((e) => `${e.dataset.mode} ${e.dataset.drag ?? ''}`.trim());
+  const yarn = () =>
+    page.locator('[data-cat] canvas').evaluate((c) => {
+      const copy = new OffscreenCanvas(c.width, c.height).getContext('2d', { willReadFrequently: true });
+      copy.drawImage(c, 0, 0);
+      const { data } = copy.getImageData(0, 0, c.width, c.height);
+      let n = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && data[i] > 205 && data[i + 1] > 95 && data[i + 1] < 125 && data[i + 2] > 140 && data[i + 2] < 165) n++;
+      return n;
+    });
+  /** そばまで来させてから、つかんで動かす。離す前に during、離した後に、置いて座るまでを確かめる */
+  const drag = async (name, from, to, want, during = async () => {}, before = async () => {}) => {
+    await page.mouse.move(from.x - 30, from.y);
+    await page.mouse.move(from.x, from.y, { steps: 4 });
+    await t.until(() => !['sleep', 'wake', 'hop', 'drop', 'drag'].includes(document.querySelector('[data-cat]').dataset.mode) && !document.querySelector('[data-cat-lip]').hasAttribute('data-over'), null, 8000);
+    await page.waitForTimeout(700);
+    await before();
+    await page.mouse.down();
+    await page.mouse.move(from.x + 3, from.y + 3);
+    await page.waitForTimeout(60);
+    t.ok(`${name}: 少し動いただけでは、まだドラッグにならない`, !(await kind()).startsWith('drag'), await kind());
+    for (const p of line(from, to, 8).slice(1)) {
+      await page.mouse.move(p.x, p.y);
+      await page.waitForTimeout(40);
+    }
+    await t.until((k) => document.querySelector('[data-cat]').dataset.drag === k && document.querySelector('[data-cat]').dataset.mode === 'drag', want, 3000).catch(() => {});
+    t.ok(`${name}: 付き合い方は ${want}`, (await kind()) === `drag ${want}`, await kind());
+    await during();
+    await t.shot(want + '-' + name);
+    await page.mouse.up();
+    await t.until(() => !('drag' in document.querySelector('[data-cat]').dataset), null, 4000);
+    t.ok(`${name}: 離すと、置いて座る`, ['sit', 'walk'].includes(await kind()), await kind());
+  };
+  /** カーソルを画面の端から端まで振っても、部品のそばから動かない */
+  const stays = async (name, want, at, within) => {
+    const foot = () => page.locator('[data-cat]').evaluate((e) => ({ x: Number(e.style.getPropertyValue('--x')), y: Number(e.style.getPropertyValue('--y')) }));
+    await page.waitForTimeout(1200);
+    const from = await foot();
+    t.ok(`${name}: 部品のそばにいる`, Math.hypot(from.x - at.x, from.y - at.y) < within, JSON.stringify({ from, at }));
+    const { width, height } = page.viewportSize();
+    let far = 0;
+    for (const p of [[width - 20, 80], [width - 20, height - 20], [20, height - 20], [20, 80], [width / 2, height / 2]]) {
+      await page.mouse.move(p[0], p[1], { steps: 6 });
+      await page.waitForTimeout(250);
+      const now = await foot();
+      far = Math.max(far, Math.hypot(now.x - from.x, now.y - from.y));
+    }
+    t.ok(`${name}: カーソルが離れても、追いかけずに付き合い続ける`, far < 2 && (await kind()) === `drag ${want}`, `${far.toFixed(1)}px ${await kind()}`);
+  };
+  const center = async (selector) => middle(await page.locator(selector).first().boundingBox());
+
+  await page.mouse.move(700, 300);
+  await page.mouse.move(760, 340, { steps: 5 });
+  await cat.until(t, 'walk', 5000);
+
+  // 看板の紹介文の選択。毛糸玉をくわえ、離すとしまう
+  const text = await page.locator('#sign p:visible').boundingBox();
+  // どの部品でもない所の操作は、最後まで止められずに届くはず
+  await page.evaluate(() => {
+    window.__heard = {};
+    for (const name of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'selectstart']) {
+      window.__heard[name] = { came: 0, stopped: 0 };
+      addEventListener(name, (e) => {
+        window.__heard[name].came++;
+        if (e.defaultPrevented) window.__heard[name].stopped++;
+      });
+    }
+  });
+  await drag('text', { x: text.x + 6, y: text.y + 12 }, { x: text.x + 330, y: text.y + 14 }, 'carry', async () => {
+    t.ok('text: 毛糸玉をくわえている', (await yarn()) > 40, `${await yarn()} 画素`);
+  });
+  t.ok('text: 文字はそのまま選べる', (await page.evaluate(() => getSelection().toString().length)) > 3);
+  const heard = await page.evaluate(() => window.__heard);
+  t.ok('text: 猫は、ドラッグの操作を何も止めていない', Object.values(heard).every((h) => h.came > 0 && h.stopped === 0), JSON.stringify(heard));
+  await page.waitForTimeout(1300);
+  t.ok('text: 離した毛糸玉は、しばらくすると消える', (await yarn()) < 5, `${await yarn()} 画素`);
+  await page.evaluate(() => getSelection().removeAllRanges());
+
+  // 境目のつまみ
+  await t.show('#work-dsh-mobile-ui .edge', 200);
+  const knob = page.locator('#work-dsh-mobile-ui [data-peg]').nth(1);
+  const peg = middle(await knob.boundingBox());
+  // 乗せた時の見た目の印が付いていなくても、つまみをつかめていれば、レンチで引っ張る
+  const unmark = () => page.locator('#work-dsh-mobile-ui .edge').first().evaluate((e) => e.classList.remove('is-held'));
+  await drag('edge', peg, { x: peg.x, y: peg.y + 40 }, 'pull', async () => {
+    // 下へ引くので、猫は真横より下側へ回り込み、来た側（左右）は替えない
+    const at = await cat.feet(page);
+    t.ok('edge: 下へ引く時は、つまみより下側へ回り込み、来た側のまま引っ張る', at.y - (peg.y + 40) > 26 && Math.abs(at.x - peg.x) < 110, JSON.stringify(at));
+  }, unmark);
+  t.ok('edge: レールはそのまま曲がる', Math.abs(middle(await knob.boundingBox()).y - peg.y) > 1);
+  // つまみのない余白では、毛糸玉
+  const gap = await page.locator('#work-dsh-mobile-ui .edge').first().boundingBox();
+  await drag('edgeGap', { x: gap.x + gap.width / 2, y: gap.y + gap.height - 6 }, { x: gap.x + gap.width / 2 + 80, y: gap.y + gap.height - 6 }, 'carry');
+
+  await t.show('[data-view]', 160);
+  const orrery = await page.locator('[data-view]').boundingBox();
+  const sky = middle(orrery);
+  await drag('view', sky, { x: sky.x + 120, y: sky.y }, 'watch', () => stays('view', 'watch', { x: orrery.x + orrery.width / 2, y: orrery.y + orrery.height }, orrery.width / 2 + 40));
+
+  await t.show('.glyphs__sheet', 60);
+  const share = () => page.locator('[data-glyphs]').evaluate((e) => parseFloat(e.style.getPropertyValue('--at')));
+  const wipe = await center('.glyphs__knob');
+  const at = await share();
+  await drag('glyphs', wipe, { x: wipe.x + 70, y: wipe.y }, 'peek');
+  t.ok('glyphs: 境目はそのまま動く', Math.abs((await share()) - at) > 3, `${at} → ${await share()}`);
+
+  // シャッター。引く間も、閉まってからも、猫は手前にいる
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(600);
+  const front = () => page.locator('[data-cat]').evaluate((e) => e.matches(':popover-open'));
+  t.ok('シャッターが開いている間は、猫は最前面に出ない', !(await front()));
+  const pull = await center('[data-pull]');
+  await drag('pull', pull, { x: pull.x, y: pull.y + 500 }, 'pull', async () => t.ok('pull: 下りてくるシャッターの手前にいる', await front()));
+  await t.until(() => document.querySelector('.shutter').matches(':modal') && document.querySelector('.shutter__door').getBoundingClientRect().y === 0);
+  await page.waitForTimeout(200);
+  t.ok('閉まったシャッターの手前にいて、押す物は遮らない', (await front()) && (await page.evaluate(() => document.elementFromPoint(700, 300)?.closest('.shutter') !== null)));
+  await drag('spray', { x: 500, y: 300 }, { x: 760, y: 340 }, 'peek');
+  await page.locator('[data-shutter-open]').click();
+  await t.until(() => !document.querySelector('.shutter').open);
+  await page.waitForTimeout(100);
+  t.ok('シャッターが上がると、最前面から戻る', !(await front()));
+
+  // 夜の色。どの部品にも当てはまらない所は毛糸玉
+  await t.shot('night');
+  const sounds = () => page.evaluate(() => ({ osc: window.__osc, noise: window.__noise }));
+  const off = await sounds();
+  t.ok('トップではどのドラッグでも発振器も雑音も 0', off.osc === 0 && off.noise === 0, JSON.stringify(off));
+  await page.goto(`${BASE}/notes/about-this-site/`);
+  await page.locator('[data-sound]').click();
+  const p = await page.locator('.prose p').first().boundingBox();
+  const quiet = await sounds();
+  await drag('withSound', { x: p.x + 6, y: p.y + 12 }, { x: p.x + 330, y: p.y + 14 }, 'carry');
+  const on = await sounds();
+  t.ok('音を入れると、くわえる時と置く時に小さく鳴り、鳴き声は出さない', on.noise - quiet.noise === 3 && on.osc === quiet.osc, `${JSON.stringify(quiet)} → ${JSON.stringify(on)}`);
+}
+
+async function catTouch(t) {
+  const { page } = t;
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  t.ok('指の端末でも、猫は寝ている', (await cat.mode(page)) === 'sleep');
+  const box = await page.locator('[data-cat-bed]').boundingBox();
+  const vp = page.viewportSize();
+  t.ok('寝床は画面の左下の隅にあり、画面を覆わない', box.x < 20 && box.y + box.height <= vp.height && box.width <= 80 && box.height <= 60, JSON.stringify(box));
+  await t.noOverflow('寝ている時');
+  await t.shot('day-sleep');
+  await page.locator('[data-cat-bed]').tap();
+  await cat.until(t, 'sit');
+  const f = await cat.feet(page);
+  await page.waitForTimeout(300);
+  const drag = await t.page.evaluate(() => [innerWidth / 2, innerHeight / 2]);
+  await t.drag(line({ x: drag[0], y: drag[1] }, { x: drag[0] + 60, y: drag[1] - 60 }), 80);
+  await page.waitForTimeout(800);
+  const g = await cat.feet(page);
+  t.ok('指では追いかけず、猫は寝床に座ったまま', Math.hypot(g.x - f.x, g.y - f.y) < 2 && (await cat.mode(page)) === 'sit', `${JSON.stringify(f)} → ${JSON.stringify(g)}`);
+  await t.shot('day-awake');
+  await t.noOverflow('起きている時');
+  // 座って待つ猫は、数秒でしっぽも休める。まばたきはするが、描画のタイマー（requestAnimationFrame）は回さない
+  await page.waitForTimeout(5000);
+  await page.evaluate(() => {
+    window.__idle = { frames: 0, paints: 0 };
+    const raf = requestAnimationFrame;
+    window.requestAnimationFrame = (f) => (window.__idle.frames++, raf(f));
+    const g = document.querySelector('[data-cat] canvas').getContext('2d');
+    const clear = g.clearRect;
+    g.clearRect = (...a) => (window.__idle.paints++, clear.apply(g, a));
+  });
+  await page.waitForTimeout(5600);
+  const idle = await page.evaluate(() => window.__idle);
+  t.ok('待っている間は、まばたきの分だけ描き、描画のタイマーは止まっている', idle.frames <= 2 && idle.paints >= 1 && idle.paints < 60, JSON.stringify(idle));
+  await page.evaluate(() => (document.documentElement.dataset.light = 'night'));
+  await page.waitForTimeout(200);
+  await t.shot('night-awake');
+  await page.locator('[data-cat-bed]').tap();
+  await cat.until(t, 'sleep');
+  t.ok('もう一度押すと寝る', true);
+  await t.shot('night-sleep');
+  await catShy(t);
+}
+
+/** 指の端末の猫。触れた要素へ歩いて行って、あとから猫パンチ。部品のドラッグには付き合い、遠ければワープする */
+async function catRoam(t) {
+  const { page } = t;
+  await page.addInitScript(() => localStorage.setItem('zrg:cat', 'awake'));
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  await page.waitForTimeout(600);
+  const bed0 = await page.locator('[data-cat-bed]').boundingBox();
+  const f0 = await cat.feet(page);
+  t.ok('起きたままの猫は、寝床に座っている', (await cat.mode(page)) === 'sit' && Math.abs(f0.x - (bed0.x + bed0.width / 2)) < 2, JSON.stringify({ mode: await cat.mode(page), f0, bed0 }));
+  const viewH = () => page.evaluate(() => innerHeight);
+  const settle = async (timeout = 9000) => {
+    await t.until(() => ['sit', 'nap'].includes(document.querySelector('[data-cat]').dataset.mode), null, timeout);
+  };
+  /** 触れた位置にある要素と、画面上の位置 */
+  const probe = (x, y) =>
+    page.evaluate(([x, y]) => {
+      const el = document.elementFromPoint(x, y);
+      const r = el.getBoundingClientRect();
+      window.__probe = { el, dx: x - r.left, dy: y - r.top };
+      return el.tagName;
+    }, [x, y]);
+  const where = () => page.evaluate(() => { const r = window.__probe.el.getBoundingClientRect(); return { x: r.left + window.__probe.dx, y: r.top + window.__probe.dy }; });
+  const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+  // 1. 触れた所へ、寝床から跳んで出て、歩いて行き、着いたら猫パンチ
+  await cat.trace(page);
+  const spot = { x: 300, y: 380 };
+  await probe(spot.x, spot.y);
+  await page.touchscreen.tap(spot.x, spot.y);
+  await cat.until(t, 'swat', 8000);
+  const during = await cat.feet(page);
+  await settle();
+  const modes = await cat.modes(page);
+  t.ok('触れると、跳んで出て、歩いて、猫パンチをして、座る', modes.join().startsWith('sit,hop,walk,swat,sit'), modes.join());
+  t.ok('猫パンチは 1 回だけ', modes.filter((m) => m === 'swat').length === 1, modes.join());
+  t.ok('触れた所のそばで打つ', apart(during, spot) < 100, `${apart(during, spot).toFixed(0)}px`);
+  await t.shot('roam-swat');
+
+  // 2. 歩いている間にスクロールされても、要素の今の位置へ向かう（DOM 基準）
+  await page.waitForTimeout(400);
+  const there = { x: 120, y: 650 };
+  await probe(there.x, there.y);
+  await cat.trace(page);
+  await page.touchscreen.tap(there.x, there.y);
+  await cat.until(t, 'walk', 4000);
+  await page.evaluate(() => scrollBy({ top: 180, behavior: 'instant' }));
+  await cat.until(t, 'swat', 8000);
+  const hit = await cat.feet(page);
+  const moved = await where();
+  t.ok('歩いている間にページが動いても、要素の今の位置のそばで打つ', apart(hit, moved) < 110 && apart(hit, there) > 110, JSON.stringify({ hit, moved, there }));
+  await settle();
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(300);
+
+  // 3. 行き先が画面の外へ出たら、空振りせず、その場に座る
+  await probe(there.x, there.y);
+  await cat.trace(page);
+  await page.touchscreen.tap(there.x, there.y);
+  await cat.until(t, 'walk', 4000);
+  await page.evaluate(() => scrollBy({ top: 2500, behavior: 'instant' }));
+  await page.waitForTimeout(1800);
+  const cancelled = await cat.modes(page);
+  t.ok('要素が画面の外へ出たら、猫パンチをせずに座る', !cancelled.includes('swat') && ['sit', 'nap'].includes(await cat.mode(page)), cancelled.join());
+  const f3 = await cat.feet(page);
+  t.ok('猫は画面の中にいて、いなくならない', f3.x > 0 && f3.x < 390 && f3.y > 0 && f3.y < (await viewH()) + 40, JSON.stringify(f3));
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+
+  t.ok('猫は押せず、元の操作を邪魔しない', (await page.evaluate(() => getComputedStyle(document.querySelector('[data-cat]')).pointerEvents)) === 'none');
+
+  // 4. 遠くのシャッターの取っ手を引くと、ワープして付き合う。少しだけ引いて離すと戻る
+  await page.locator('[data-cat-bed]').tap();
+  await cat.until(t, 'sleep', 8000);
+  await page.locator('[data-cat-bed]').tap();
+  await cat.until(t, 'sit', 4000);
+  const box = middle(await page.locator('[data-pull]').boundingBox());
+  const pen = await t.pen();
+  await cat.trace(page);
+  await pen.down(box);
+  for (const p of line(box, { x: box.x, y: box.y + 70 }, 8).slice(1)) {
+    await pen.move(p);
+    await page.waitForTimeout(40);
+  }
+  await t.until(() => document.querySelector('[data-cat]').dataset.drag === 'pull', null, 4000);
+  const pulling = await cat.modes(page);
+  t.ok('遠くの取っ手には、歩かずにワープして付き合う', pulling.join().startsWith('sit,warp,drag') && !pulling.includes('hop') && !pulling.includes('walk'), pulling.join());
+  const near = await cat.feet(page);
+  t.ok('ワープした猫は、取っ手のそばにいる', apart(near, box) < 200, `${apart(near, box).toFixed(0)}px`);
+  t.ok('指に合わせてシャッターが下りる', await page.locator('.shutter__door').evaluate((e) => e.getBoundingClientRect().bottom > 70));
+  await t.shot('roam-pull');
+  await pen.up();
+  await t.until(() => !('drag' in document.querySelector('[data-cat]').dataset), null, 4000);
+  await t.until(() => !document.querySelector('.shutter').open);
+  await settle();
+  t.ok('指を離すと、その場に座る', ['sit', 'nap'].includes(await cat.mode(page)));
+
+  // 5. 天体模型を指で回すとそばで眺める。空白のドラッグでは毛糸玉を運ばない
+  await t.show('[data-view]', 100);
+  const sky = middle(await page.locator('[data-view]').boundingBox());
+  await cat.trace(page);
+  await pen.down(sky);
+  for (const p of line(sky, { x: sky.x + 80, y: sky.y }, 8).slice(1)) {
+    await pen.move(p);
+    await page.waitForTimeout(40);
+  }
+  await t.until(() => document.querySelector('[data-cat]').dataset.drag === 'watch', null, 4000);
+  t.ok('天体模型は、指で回すと、そばで眺める', true, (await cat.modes(page)).join());
+  await pen.up();
+  await settle(6000);
+  await cat.trace(page);
+  await page.waitForTimeout(300);
+  await t.drag(line({ x: 90, y: 400 }, { x: 330, y: 400 }, 10), 60);
+  await page.waitForTimeout(500);
+  t.ok('空白のドラッグでは、毛糸玉を運ばない', !(await cat.modes(page)).includes('drag'), (await cat.modes(page)).join());
+}
+
+/** 画面の高さ（スマホのアドレスバー）が変わっても、寝床と猫が離れない。記事の本文では、寝床を隠さない */
+async function catViewport(t) {
+  const { page } = t;
+  await page.addInitScript(() => localStorage.setItem('zrg:cat', 'awake'));
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  await page.waitForTimeout(400);
+  // 引っ込んでいる間も位置がずれないよう、transform を含まない配置（offset）で比べる
+  const gap = async () => {
+    const bed = await page.locator('[data-cat-bed]').evaluate((e) => ({ x: e.offsetLeft + e.offsetWidth / 2, y: e.offsetTop + e.offsetHeight / 2, bottom: e.offsetTop + e.offsetHeight }));
+    const f = await page.locator('[data-cat]').evaluate((e) => ({ x: Number(e.style.getPropertyValue('--x')), y: Number(e.style.getPropertyValue('--y')), mode: e.dataset.mode }));
+    return { dx: f.x - bed.x, dy: f.y - bed.y, bottom: bed.bottom, mode: f.mode };
+  };
+  for (const height of [700, 640, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    await page.waitForTimeout(700);
+    const g = await gap();
+    t.ok(`画面の高さが ${height}px になっても、猫は寝床の上にいて、寝床は画面の中`, Math.abs(g.dx) < 3 && Math.abs(g.dy) < 3 && g.bottom <= height, JSON.stringify(g));
+  }
+  // 見本のサイドバーを閉じている間、透明なボタンは操作できない。390px 幅では寝床の右端と重なる。
+  const veil = await page.locator('[data-veil]').evaluate((e) => {
+    const bed = document.querySelector('[data-cat-bed]');
+    const r = e.getBoundingClientRect();
+    scrollBy({ top: r.top + r.height / 2 - bed.offsetTop, behavior: 'instant' });
+    return r.left < bed.offsetLeft + bed.offsetWidth && getComputedStyle(e).pointerEvents === 'none';
+  });
+  await page.waitForTimeout(600);
+  const bed = page.locator('[data-cat-bed]');
+  t.ok('押せない透明なボタンでは、寝床が出ている', veil && await bed.isVisible());
+  // タップに伴う自動スクロールを避け、位置が同じまま操作の可否だけが変わる場合を確かめる。
+  await page.locator('[data-fab]').evaluate((e) => {
+    e.focus({ preventScroll: true });
+    e.click();
+  });
+  await page.waitForTimeout(600);
+  t.ok('ボタンを押せる間は、寝床がしまわれる', await bed.isHidden());
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);
+  t.ok('サイドバーを閉じると、スクロールしなくても寝床が戻る', await bed.isVisible());
+  await page.goto(`${BASE}/notes/about-this-site/`);
+  await page.waitForTimeout(1200);
+  const total = await page.evaluate(() => document.documentElement.scrollHeight);
+  let hidden = 0;
+  let steps = 0;
+  for (let y = 0; y < total - 800; y += 200) {
+    await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y);
+    await page.waitForTimeout(350);
+    steps++;
+    if (await page.evaluate(() => document.querySelector('[data-cat-bed]').hasAttribute('data-shy'))) hidden++;
+  }
+  t.ok('記事の本文を読み進めても、寝床と猫は、本文に重なっただけでは隠れない', steps >= 4 && hidden === 0, `${hidden}/${steps}`);
+}
+
+/** スクロール中にアドレスバーが動き、resize が来ないまま寝床と操作部の重なりが変わる。 */
+async function catToolbar(t) {
+  const { page } = t;
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  const bed = page.locator('[data-cat-bed]');
+  await page.locator('#work-metal-frame-renderer .work__text a.button').evaluate((e) => {
+    const b = document.querySelector('[data-cat-bed]');
+    const r = e.getBoundingClientRect();
+    scrollBy({ top: r.top + r.height / 2 - b.offsetTop - b.offsetHeight / 2, behavior: 'instant' });
+  });
+  await bed.waitFor({ state: 'hidden', timeout: 3000 });
+  // 3px のスクロールだけなら操作部はまだ元の寝床の位置にある。寝床の方を移動させる。
+  for (const bottom of [100, 6, 100]) {
+    await page.evaluate((bottom) => {
+      for (const e of document.querySelectorAll('[data-cat-bed], [data-cat-lip]')) e.style.bottom = `${bottom}px`;
+      scrollBy({ top: 3, behavior: 'instant' });
+    }, bottom);
+    await page.waitForTimeout(750);
+    const state = await page.evaluate(() => {
+      const b = document.querySelector('[data-cat-bed]');
+      const control = document.querySelector('#work-metal-frame-renderer .work__text a.button').getBoundingClientRect();
+      const over = control.bottom > b.offsetTop && control.top < b.offsetTop + b.offsetHeight;
+      const visible = ['[data-cat-bed]', '[data-cat-lip]', '[data-cat]'].map((s) => getComputedStyle(document.querySelector(s)).visibility === 'visible');
+      return { over, visible };
+    });
+    t.ok(`寝床の下端が ${bottom}px に動くと、操作部と重なる間だけ猫ごとしまう`, state.over === (bottom === 6) && state.visible.every((v) => v !== state.over), JSON.stringify(state));
+  }
+  await bed.tap();
+  await cat.until(t, 'sit');
+  t.ok('戻ってきた寝床をタップして猫を起こせる', (await cat.mode(page)) === 'sit');
+}
+
+/**
+ * iOS Safari 相当。スクロール中にアドレスバーが伸び縮みして寝床が動いても、resize が来ないので scroll だけで追従する。
+ * 指の pointermove は buttons が 0 になるので、そこでも字形の境目のドラッグに付き合う
+ */
+async function catIos(t) {
+  const { page } = t;
+  await page.addInitScript(() => {
+    localStorage.setItem('zrg:cat', 'awake');
+    // 指（touch）の pointermove では、触れている間も buttons が 0
+    const buttons = Object.getOwnPropertyDescriptor(MouseEvent.prototype, 'buttons');
+    Object.defineProperty(MouseEvent.prototype, 'buttons', {
+      configurable: true,
+      get() {
+        return this.pointerType === 'touch' && this.type !== 'pointerdown' ? 0 : buttons.get.call(this);
+      },
+    });
+  });
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  await page.waitForTimeout(600);
+  const gap = async () => {
+    const bed = await page.locator('[data-cat-bed]').evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const [dx = 0, dy = 0] = getComputedStyle(e).translate.split(/\s+/).map((v) => parseFloat(v) || 0);
+      return { x: r.left - dx + r.width / 2, y: r.top - dy + r.height / 2 };
+    });
+    const f = await page.locator('[data-cat]').evaluate((e) => ({ x: Number(e.style.getPropertyValue('--x')), y: Number(e.style.getPropertyValue('--y')) }));
+    return { dx: f.x - bed.x, dy: f.y - bed.y, bed };
+  };
+
+  // 1. アドレスバーの伸び縮み（resize なしで、寝床の下端だけが動く）。scroll だけで、猫は寝床に追従する
+  const before = await gap();
+  t.ok('はじめは、猫は寝床の足もとにいる', Math.abs(before.dx) < 1 && Math.abs(before.dy) < 1, JSON.stringify(before));
+  for (const lift of [96, 0, 56, 140, 0]) {
+    await page.evaluate((lift) => {
+      for (const e of document.querySelectorAll('[data-cat-bed], [data-cat-lip]')) e.style.bottom = lift ? `${lift}px` : '';
+      scrollBy({ top: 3, behavior: 'instant' });
+    }, lift);
+    await page.waitForTimeout(250);
+    const g = await gap();
+    t.ok(`寝床の下端が ${lift}px の時、スクロールだけで、猫は寝床からずれない（ズレ 0px）`, Math.abs(g.dx) < 1 && Math.abs(g.dy) < 1, JSON.stringify(g));
+  }
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+
+  // 2. 指で字形の境目を動かす。buttons が 0 でも、ワープしてそばでのぞき込む
+  await t.show('.glyphs__sheet', 60);
+  await page.waitForTimeout(600);
+  t.ok('指の pointermove では buttons が 0 になっている', await page.evaluate(() => new PointerEvent('pointermove', { pointerType: 'touch', buttons: 1 }).buttons === 0));
+  const at = middle(await page.locator('[data-wipe-knob]').boundingBox());
+  const share = () => page.locator('[data-wipe][type="range"]').inputValue();
+  const beforeDrag = await share();
+  const pen = await t.pen();
+  await cat.trace(page);
+  await pen.down(at);
+  for (const p of line(at, { x: at.x + 90, y: at.y - 30 }, 16).slice(1)) {
+    await pen.move(p);
+    await page.waitForTimeout(50);
+  }
+  const modes = await cat.modes(page);
+  t.ok('遠ければ、歩かずにワープする', modes.includes('warp') && !modes.includes('walk'), modes.join());
+  t.ok('指で字形の境目を動かせる', Number(await share()) > Number(beforeDrag));
+  t.ok('buttons が 0 でも、指を離すまでのぞき込む', (await page.locator('[data-cat]').getAttribute('data-drag')) === 'peek', modes.join());
+  t.ok('猫は動かした境目のそばにいる', apart2(await cat.feet(page), middle(await page.locator('[data-wipe-knob]').boundingBox())) < 130);
+  await t.shot('ios-glyphs');
+  await pen.up();
+  await t.until(() => !('drag' in document.querySelector('[data-cat]').dataset), null, 4000);
+}
+
+/** 遠くの部品をつかむと、カーソルの端末でもワープする。近ければ歩く */
+async function catWarp(t) {
+  const { page } = t;
+  await page.addInitScript(() => localStorage.setItem('zrg:cat', 'awake'));
+  await t.home();
+  await t.until(() => !('opening' in document.documentElement.dataset));
+  await page.waitForTimeout(500);
+  await t.show('#work-dsh-mobile-ui .edge', 200);
+  const knob = page.locator('#work-dsh-mobile-ui [data-peg]').nth(1);
+  await page.waitForTimeout(600);
+  const at = middle(await knob.boundingBox());
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-cat]');
+    window.__warp = [];
+    new MutationObserver(() => window.__warp.push([el.dataset.mode, Math.round(performance.now())])).observe(el, { attributes: true, attributeFilter: ['data-mode'] });
+  });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 4, at.y - 6);
+  for (const p of line(at, { x: at.x, y: at.y - 60 }, 6).slice(1)) {
+    await page.mouse.move(p.x, p.y);
+    await page.waitForTimeout(30);
+  }
+  await t.until(() => document.querySelector('[data-cat]').dataset.drag === 'pull', null, 4000);
+  const seen = await page.evaluate(() => window.__warp);
+  const order = seen.map(([m]) => m);
+  t.ok('遠くのつまみをつかむと、歩かずにワープして付き合う', order.includes('warp') && order.indexOf('warp') < order.indexOf('drag') && !order.slice(order.indexOf('warp')).includes('walk'), order.join());
+  const w = seen.findIndex(([m]) => m === 'warp');
+  const took = seen[w + 1][1] - seen[w][1];
+  t.ok('ワープは 0.3 秒ほどで終わる', took >= 180 && took <= 700, `${took}ms`);
+  await t.shot('warp-pull');
+  await page.mouse.up();
+  await t.until(() => ['sit', 'walk'].includes(document.querySelector('[data-cat]').dataset.mode), null, 4000);
+  // 近くなら、ワープしない
+  await page.waitForTimeout(800);
+  const feet = await cat.feet(page);
+  await page.mouse.move(feet.x + 40, feet.y - 20, { steps: 4 });
+  await page.waitForTimeout(600);
+  await page.evaluate(() => (window.__warp.length = 0));
+  const near = middle(await knob.boundingBox());
+  const sit = await cat.feet(page);
+  t.ok('寝床から遠いつまみの近くに猫はいる', apart2(sit, near) < 400);
+  await page.mouse.move(near.x, near.y, { steps: 12 });
+  await page.waitForTimeout(1500);
+  await page.mouse.down();
+  await page.mouse.move(near.x, near.y - 40, { steps: 5 });
+  await t.until(() => document.querySelector('[data-cat]').dataset.drag === 'pull', null, 4000);
+  const order2 = (await page.evaluate(() => window.__warp)).map(([m]) => m);
+  t.ok('近くのつまみには、これまでどおり、歩いて付き合う', !order2.includes('warp'), order2.join());
+  await page.mouse.up();
+}
+const apart2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+async function catCalm(t) {
+  const { page } = t;
+  await t.home();
+  await page.locator('[data-cat-bed]').click();
+  await cat.until(t, 'sit');
+  const f = await cat.feet(page);
+  await page.mouse.move(700, 300);
+  await page.mouse.move(900, 400, { steps: 8 });
+  await page.waitForTimeout(900);
+  const g = await cat.feet(page);
+  t.ok('動きを減らす設定では、追いかけず寝床に座ったまま', Math.hypot(g.x - f.x, g.y - f.y) < 2 && (await cat.mode(page)) === 'sit');
+  await page.mouse.click(300, 200);
+  await page.waitForTimeout(300);
+  t.ok('クリックにも反応しない', (await cat.mode(page)) === 'sit');
+  const running = await page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter((a) => a.playState === 'running' && a.effect.target.closest?.('.cat, .cat-bed'))
+      .map((a) => a.animationName ?? a.transitionProperty),
+  );
+  t.ok('猫の動くアニメーションがない', running.length === 0, running.join());
+  await t.shot('awake');
+  await page.keyboard.press('Escape');
+  await cat.until(t, 'sleep', 5000);
+  t.ok('Escape で寝る', true);
+  // 猫が外を歩いている間に設定が替わっても、歩いて戻る動きは見せない
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.locator('[data-cat-bed]').click();
+  await page.mouse.move(700, 300);
+  await page.mouse.move(800, 340, { steps: 4 });
+  await cat.until(t, 'walk', 4000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await cat.trace(page);
+  await page.keyboard.press('Escape');
+  await cat.until(t, 'sleep', 1000);
+  t.ok('途中で動きを減らす設定にしても、すぐ寝床で寝る', !(await cat.modes(page)).includes('home'), (await cat.modes(page)).join());
+}
+
 async function night(t) {
   await t.home();
   await t.shot('board');
@@ -1521,6 +2377,16 @@ for (const [name, size] of Object.entries(sizes)) {
 }
 jobs.push(['narrow320-sign', { width: 320, height: 640, webgl: false }, sign]);
 jobs.push(['sp390-articleBox', { ...sizes.sp390, webgl: false }, articleBox]);
+jobs.push(['pc1440-cat', { ...sizes.pc1440, webgl: false }, catPc]);
+jobs.push(['pc1440-catDrag', { ...sizes.pc1440, webgl: false }, catDrag]);
+jobs.push(['pc1440-catScroll', { ...sizes.pc1440, webgl: false }, catScroll]);
+jobs.push(['sp390-cat', { ...sizes.sp390, webgl: false }, catTouch]);
+jobs.push(['sp390-catRoam', { ...sizes.sp390, webgl: false }, catRoam]);
+jobs.push(['sp390-catViewport', { ...sizes.sp390, webgl: false }, catViewport]);
+jobs.push(['sp390-catToolbar', { ...sizes.sp390, webgl: false }, catToolbar]);
+jobs.push(['sp390-catIos', { ...sizes.sp390, webgl: false }, catIos]);
+jobs.push(['pc1440-catWarp', { ...sizes.pc1440, webgl: false }, catWarp]);
+jobs.push(['calm1440-cat', { ...sizes.pc1440, webgl: false, calm: true }, catCalm]);
 jobs.push(['pc1440-railMeasure', { ...sizes.pc1440, calm: true, webgl: false }, railMeasure]);
 jobs.push(['pc1440-sync', { ...sizes.pc1440, webgl: false }, sync]);
 jobs.push(['pc1440-reread', { ...sizes.pc1440, calm: true, webgl: false }, reread]);

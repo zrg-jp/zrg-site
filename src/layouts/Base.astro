@@ -6,6 +6,8 @@ import '@fontsource/ibm-plex-mono/latin-400.css';
 import '../styles/global.css';
 import '../styles/sections.css';
 import '../styles/pages.css';
+import '../styles/cat.css';
+import Cat from '../components/Cat.astro';
 import Footer from '../components/Footer.astro';
 import Header from '../components/Header.astro';
 import PartsBox from '../components/PartsBox.astro';
@@ -60,6 +62,7 @@ const image = new URL('/og.png', Astro.site);
     <span class="ball" data-ball aria-hidden="true"><i data-mark>Z</i></span>
     <span class="lamp" data-lamp aria-hidden="true"></span>
     {!home && <PartsBox />}
+    <Cat />
     <Shutter />
     <script>
       import '../scripts/common.ts';

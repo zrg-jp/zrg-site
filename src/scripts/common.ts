@@ -2,6 +2,7 @@
 import { isCalm, isFine, isNight, need, onLight } from './env.ts';
 import { find, log } from './garage.ts';
 import { setupBoxes } from './box.ts';
+import { setupCat } from './cat.ts';
 import { setupLetters } from './letters.ts';
 import { setupLine } from './line.ts';
 import { setupShutter } from './shutter.ts';
@@ -41,6 +42,7 @@ if (!document.body.classList.contains('home')) {
 setupLetters();
 setupLine();
 setupShutter();
+setupCat();
 
 // ページの先頭にいる間だけ、シャッターの取っ手を垂らす
 const tab = need<HTMLElement>(document, '[data-pull]');
