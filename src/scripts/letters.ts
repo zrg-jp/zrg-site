@@ -1,7 +1,6 @@
 // ADR-20261223-1216
 // 見出しの文字。レールの形に沿って上下し、触れたり衝撃を受けたりすると揺れて戻る。
 import { bow } from '../lib/curve.ts';
-import { letters as split } from '../lib/phrase.ts';
 import { isCalm, isFine } from './env.ts';
 import { on, shape } from './garage.ts';
 import { pull, run, type Spring } from './ticker.ts';
@@ -56,7 +55,6 @@ export function setupLetters() {
       run(step);
     }).observe(el);
     measure(h);
-    if (el.dataset.straight) swapWhenStraight(h, el.dataset.straight.split('\n'));
     if (isFine()) nudgeByPointer(h);
   }
   on('soft', () => run(step));
@@ -154,41 +152,5 @@ function nudgeByPointer(h: Heading) {
     }
     run(step);
   };
-  // 主役の見出しは、下の 3D に触れられるようポインターを素通しするので、親で受ける
-  (area.closest<HTMLElement>('[data-race]') ?? area).addEventListener('pointermove', push);
-}
-
-/** レールをまっすぐにした間だけ、見出しの文も普通になる */
-function swapWhenStraight(h: Heading, straight: string[]) {
-  const rows = [...h.el.querySelectorAll<HTMLElement>('.letters__row')].map((r) => [...r.querySelectorAll<HTMLElement>('i')]);
-  const bent = rows.map((r) => r.map((i) => i.textContent ?? ''));
-  const flat = straight.map((line, i) => {
-    const chars = split(line);
-    return rows[i].map((_, k) => chars[k] ?? '');
-  });
-  let now = 'bent';
-  const show = () => {
-    const next = document.documentElement.dataset.shape!;
-    if (next === now) return;
-    now = next;
-    const text = next === 'straight' ? flat : bent;
-    h.el.setAttribute('aria-label', text.flat().join(''));
-    rows.forEach((row, r) =>
-      row.forEach((el, k) => {
-        const put = () => (el.textContent = text[r][k]);
-        if (isCalm()) {
-          put();
-          return;
-        }
-        // 駅の発車標のように、1 枚ずつめくる
-        const delay = (r * 5 + k) * 35;
-        el.animate([{ transform: 'rotateX(0)' }, { transform: 'rotateX(90deg)' }], { duration: 110, delay, easing: 'ease-in' }).finished.then(() => {
-          put();
-          el.animate([{ transform: 'rotateX(-90deg)' }, { transform: 'rotateX(0)' }], { duration: 160, easing: 'ease-out' });
-        });
-      }),
-    );
-  };
-  on('shape', show);
-  show();
+  area.addEventListener('pointermove', push);
 }

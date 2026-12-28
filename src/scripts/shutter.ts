@@ -1,6 +1,6 @@
 // シャッター。下ろすと落書きでき、上げると昼と夜が入れ替わる。取っ手をつかんで引くこともできる。
-import { isCalm, isNight, need, setNight } from './env.ts';
-import { emit, find, log, name, on } from './garage.ts';
+import { isCalm, isNight, need, recall, setNight } from './env.ts';
+import { emit, find, log } from './garage.ts';
 import { buzz, clack, hiss, rattle, thud } from './sound.ts';
 
 const DOWN_MS = 900;
@@ -13,7 +13,16 @@ export function setupShutter() {
   const canvas = need<HTMLCanvasElement>(dialog, 'canvas');
   const stencil = need<HTMLElement>(dialog, '[data-stencil]');
   const g = canvas.getContext('2d')!;
+  stencil.textContent = recall('words') ?? '';
   let busy = false;
+  let changed = -Infinity;
+  function toggleLight() {
+    const now = performance.now();
+    if (now - changed < 500) return false;
+    changed = now;
+    setNight(!isNight());
+    return true;
+  }
 
   /** 下りている割合。0 で上がりきり、1 で閉まりきる */
   let down = 0;
@@ -51,9 +60,6 @@ export function setupShutter() {
     canvas.height = h;
     if (original) g.drawImage(original, 0, 0, w, h);
   }
-  const sign = () => (stencil.textContent = name.own);
-  on('name', sign);
-  sign();
 
   /** 閉まりきったら、後ろを操作できない本物のダイアログに切り替える */
   async function land() {
@@ -87,7 +93,7 @@ export function setupShutter() {
   async function open() {
     if (busy || !dialog.open) return;
     busy = true;
-    setNight(!isNight());
+    toggleLight();
     await lift();
   }
   for (const b of document.querySelectorAll('[data-shutter-close]')) b.addEventListener('click', () => void close());
@@ -153,16 +159,14 @@ export function setupShutter() {
   );
   grab(
     need<HTMLElement>(dialog, '[data-lift]'),
-    () => {
-      // 持ち上げた隙間から、入れ替わった後の光が見える
-      setNight(!isNight());
-      return true;
-    },
+    () => true,
     (moved) => {
       busy = true;
-      if (moved > -6 || down < 0.75) return void lift();
+      if (moved > -6 || down < 0.75) {
+        toggleLight();
+        return void lift();
+      }
       void slide(1).then(() => {
-        setNight(!isNight());
         busy = false;
       });
     },

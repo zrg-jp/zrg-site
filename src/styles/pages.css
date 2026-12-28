@@ -315,3 +315,9 @@ body.is-article .pull {
     font-size: 0.875rem;
   }
 }
+
+.derby .s-goal {
+  fill: #e2a63a;
+  stroke: #16181b;
+  stroke-width: 2;
+}

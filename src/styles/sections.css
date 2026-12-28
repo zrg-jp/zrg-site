@@ -34,166 +34,15 @@ input[type='text'] {
   line-height: 1;
 }
 
-/* --- About --- */
-.about {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: 24px 64px;
-  align-items: end;
-}
-.about h2 {
-  font-size: clamp(2.2rem, 5.8vw, 5.6rem);
-  line-height: 1.24;
-}
-.ruler {
-  margin-top: 28px;
-}
-.ruler canvas {
-  display: block;
-  width: calc(100% - var(--lane));
-  height: clamp(220px, 28vw, 420px);
-  margin-left: var(--lane);
-}
-.ruler__form,
-.ruler__read,
-.ruler__note {
-  padding-inline: max(calc(var(--lane) + 6px), calc((100% - 1320px) / 2)) max(var(--gutter), calc((100% - 1320px) / 2));
-}
-.ruler__form {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
-  gap: 16px 32px;
-  align-items: end;
-}
-.ruler__form .field:nth-child(2) {
-  padding-bottom: 8px;
-}
-.ruler__buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.ruler__read {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 36px;
-  margin-top: 18px;
-  font-variant-numeric: tabular-nums;
-}
-.ruler__read b {
-  font: 400 1.75rem/1.2 var(--display);
-}
-.ruler__note {
-  min-height: 1.85em;
-  color: var(--soft);
-}
-
-/* 歯車 */
-.gears {
-  position: relative;
-  container-type: inline-size;
-  max-width: 1080px;
-  margin: clamp(56px, 7vw, 100px) auto 0;
-}
-.gears ul {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px clamp(20px, 4vw, 56px);
-  list-style: none;
-}
-.gears > svg {
-  display: block;
-  width: 100%;
-  overflow: visible;
-}
-.gears [data-gear] {
-  cursor: grab;
-  /* pan-y だと、円を描く指が縦へ動いた時点でスクロールに取られる。Chromium は SVG の内側では効かないので、gears.ts の touchstart でも止める */
-  touch-action: none;
-}
-.gears[data-held] [data-gear] {
-  cursor: grabbing;
-}
-.gear__hit {
-  fill: transparent;
-}
-.gear__shade {
-  fill: var(--shade);
-}
-.gear--1 {
-  fill: #e23b22;
-}
-.gear--2 {
-  fill: #ffc420;
-}
-.gear--3 {
-  fill: #1f45d8;
-}
-.gear__face {
-  fill: var(--c-paper);
-}
-.gear__bolt {
-  fill: #16181b;
-}
-/* 言葉は歯車の中央に重ね、回さずに読めるようにする */
-.gears h3 {
-  position: absolute;
-  translate: -50% -50%;
-  font-size: 6.2cqw;
-  white-space: nowrap;
-  pointer-events: none;
-}
-/* 歯車の中心。SVG の座標（900×430）を幅に対する割合に直したもの */
-.gears li:nth-child(1) h3 {
-  left: 16.67cqw;
-  top: 27.2cqw;
-}
-.gears li:nth-child(2) h3 {
-  left: 50cqw;
-  top: 20.6cqw;
-}
-.gears li:nth-child(3) h3 {
-  left: 83.33cqw;
-  top: 27.2cqw;
-}
-.gears li p::before {
-  content: '';
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  margin-right: 9px;
-  border-radius: 50%;
-  background: #e23b22;
-}
-.gears li:nth-child(2) p::before {
-  background: #ffc420;
-}
-.gears li:nth-child(3) p::before {
-  background: #1f45d8;
-}
-[data-light='night'] .gears li:nth-child(3) p::before {
-  background: #6d8bff;
-}
-.gears__note {
-  margin: 4px 0 24px;
-  color: var(--soft);
-  font-size: 0.9375rem;
-}
-.gears__push {
-  min-height: 44px;
-  padding: 0 4px;
-  border: 0;
-  border-bottom: 2px solid currentcolor;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 /* --- Work --- */
 .work .head {
   margin-bottom: clamp(40px, 5vw, 80px);
+}
+@media (min-width: 761px) {
+  /* 初期画面の左下にいる猫の右から作品名を読めるようにする */
+  .js .work__title {
+    padding-left: max(0px, calc(var(--bed-w) + 20px - var(--pl)));
+  }
 }
 .work__title h3 {
   font-size: clamp(2.5rem, 6.6vw, 6.4rem);
@@ -1025,141 +874,6 @@ html[data-light="night"] .orrery__view img[data-real-night] {
   font: 400 clamp(2.4rem, 5.6vw, 5.4rem) / 1.2 var(--display);
 }
 
-/* 作業日報 */
-.report {
-  margin-top: clamp(56px, 7vw, 100px);
-  scroll-margin-top: calc(var(--head) + 30px);
-}
-.report__sheet {
-  --ink: #16181b;
-  --soft: #4a5057;
-  --line: #b9c0c5;
-  --link: #1f45d8;
-  --zone: #fbfcfc;
-  position: relative;
-  max-width: 1080px;
-  margin-inline: auto;
-  padding: clamp(28px, 4vw, 56px) clamp(18px, 4vw, 60px);
-  background:
-    linear-gradient(#dfe6ee, #dfe6ee) 0 0 / 100% 0 no-repeat,
-    #fbfcfc;
-  color: var(--ink);
-  box-shadow: 14px 20px 0 var(--shade);
-}
-.report__clip {
-  position: absolute;
-  left: 50%;
-  top: -22px;
-  width: 150px;
-  height: 46px;
-  translate: -50% 0;
-  border-radius: 8px 8px 4px 4px;
-  background: linear-gradient(#eef1f3, #8d979e);
-  box-shadow: 0 5px 5px rgb(10 14 20 / 0.3);
-}
-.report header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 36px;
-  padding-bottom: 14px;
-  border-bottom: 3px solid var(--ink);
-}
-.report h2 {
-  font-size: clamp(2.6rem, 6vw, 5rem);
-}
-.report header p {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 24px;
-  font-variant-numeric: tabular-nums;
-}
-.report h3 {
-  margin-top: 26px;
-  font-size: 1.75rem;
-}
-.report h3 span {
-  margin-left: 10px;
-}
-.report__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 clamp(24px, 5vw, 64px);
-}
-.report svg {
-  width: 100%;
-  height: clamp(150px, 15vw, 210px);
-  margin-top: 10px;
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.r-straight {
-  stroke: #b9c0c5;
-  stroke-width: 4;
-}
-.r-mine {
-  stroke: #1f45d8;
-  stroke-width: 9;
-}
-.report__walk path {
-  vector-effect: non-scaling-stroke;
-}
-.report__walk .r-mine {
-  stroke: #d93620;
-  stroke-width: 7;
-}
-.report section p {
-  min-height: 5.55em;
-}
-.report__list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0 24px;
-  margin-top: 12px;
-  list-style: none;
-}
-.report__list li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
-  border-top: 1px solid var(--line);
-}
-.report__list i {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border: 2px dashed #8d979e;
-  border-radius: 50%;
-}
-.report__list [data-found] i {
-  border: 0;
-  background:
-    radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.9), transparent 40%),
-    radial-gradient(circle at 45% 42%, transparent 45%, rgb(10 14 20 / 0.42)),
-    var(--ball);
-}
-.report__list a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-}
-.report__list [data-found] {
-  font-weight: 600;
-}
-.report__buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  margin-top: 28px;
-}
-.report__note {
-  margin-top: 18px;
-  color: var(--soft);
-  font-size: 0.875rem;
-}
-
 /* --- フッター --- */
 .footer {
   padding-bottom: 28px;
@@ -1308,7 +1022,7 @@ html:has(.shutter:modal) {
   font: 400 clamp(1.8rem, 6vw, 5rem) / 1 var(--display);
   text-align: center;
 }
-/* 折れ尺に書いた言葉を、型抜きで吹き付けたように出す */
+/* 以前保存した言葉を、型抜きで吹き付けたように出す */
 .shutter__sign b {
   margin-top: 14px;
   padding: 0 18px;
@@ -1426,7 +1140,6 @@ html:has(.shutter:modal) {
   }
 }
 @media (max-width: 860px) {
-  .about,
   .work__body,
   .work[data-lane='left'] .work__body {
     grid-template-columns: minmax(0, 1fr);
@@ -1434,17 +1147,8 @@ html:has(.shutter:modal) {
   .work[data-lane='left'] .work__bench {
     order: 0;
   }
-  .ruler__form {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 @media (max-width: 760px) {
-  .ruler__note {
-    min-height: 5.55em;
-  }
-  .gears ul {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .links {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1467,13 +1171,6 @@ html:has(.shutter:modal) {
   .phone-bench {
     grid-template-columns: minmax(0, 284px);
     justify-content: center;
-  }
-  .report__grid,
-  .report__list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .report__list li {
-    min-height: 44px;
   }
   .shutter__foot p {
     font-size: 0.875rem;
