@@ -471,7 +471,8 @@ export function setupCat() {
       covering = over;
       paint();
     },
-    'main label, main textarea, #sign a',
+    // Notes はリンクの ::after が行全体を覆うため、見出しだけでなく行も避ける
+    'main label, main textarea, main a[href], main [data-note], footer a[href]',
     // 記事の本文に重なっただけでは、寝床も猫も隠さない。押す所だけを避ける
     false,
   );
