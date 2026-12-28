@@ -10,24 +10,39 @@ import { setSound, soundOn, stopRoll } from './sound.ts';
 
 log('ページを開いた');
 
-const sound = need<HTMLButtonElement>(document, '[data-sound]');
-const showSound = () => sound.setAttribute('aria-pressed', String(soundOn()));
-sound.addEventListener('click', () => {
-  setSound(!soundOn());
+if (!document.body.classList.contains('home')) {
+  const sound = need<HTMLButtonElement>(document, '[data-sound]');
+  const showSound = () => sound.setAttribute('aria-pressed', String(soundOn()));
+  sound.addEventListener('click', () => {
+    setSound(!soundOn());
+    showSound();
+    log(soundOn() ? '音を出した' : '音を止めた');
+  });
   showSound();
-  log(soundOn() ? '音を出した' : '音を止めた');
-});
-showSound();
-setupBoxes();
+  setupBoxes();
+
+  // --- 隠し仕掛け ---
+  const spill = () => {
+    find('box');
+    if (isCalm()) {
+      need<HTMLElement>(document, '[data-spill-note]').textContent =
+        '動きを減らす設定のため球は箱にしまっておきました';
+    } else void import('./balls.ts').then((m) => m.spill());
+  };
+  let typed = '';
+  addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+    if ((e.target as Element).closest('input, textarea, dialog')) return;
+    typed = (typed + e.key.toLowerCase()).slice(-6);
+    if (typed === 'zigzag') spill();
+  });
+  need(document, '[data-spill]').addEventListener('click', spill);
+  console.info('ページのどこかで zigzag と打つと、何かが落ちてきます。');
+}
 setupLetters();
 setupLine();
 setupShutter();
 setupCat();
-
-document.querySelector('[data-opening-door]')?.addEventListener('animationend', (e) => {
-  (e.currentTarget as Element).remove();
-  delete document.documentElement.dataset.opening;
-});
 
 // ページの先頭にいる間だけ、シャッターの取っ手を垂らす
 const tab = need<HTMLElement>(document, '[data-pull]');
@@ -54,24 +69,6 @@ if (isFine()) {
     delete lamp.dataset.on;
   });
 }
-
-// --- 隠し仕掛け ---
-const spill = () => {
-  find('box');
-  if (isCalm()) {
-    need<HTMLElement>(document, '[data-spill-note]').textContent =
-      '動きを減らす設定のため球は箱にしまっておきました';
-  } else void import('./balls.ts').then((m) => m.spill());
-};
-let typed = '';
-addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
-  if ((e.target as Element).closest('input, textarea, dialog')) return;
-  typed = (typed + e.key.toLowerCase()).slice(-6);
-  if (typed === 'zigzag') spill();
-});
-need(document, '[data-spill]').addEventListener('click', spill);
-console.info('ページのどこかで zigzag と打つと、何かが落ちてきます。');
 
 // --- 別のタブへ行っている間も、寄り道 ---
 const title = document.title;

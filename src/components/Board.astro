@@ -1,0 +1,25 @@
+---
+// ADR-20261227-1307
+import { site } from '../data/site.ts';
+import '../styles/board.css';
+---
+
+<section id="sign" class="board wrap" aria-labelledby="site-title">
+  <div>
+    <h1 id="site-title">{site.name}</h1>
+    <p class="js-only">ZRG が作ったツールの見本を動かせます</p>
+    <p class="nojs-only">ZRG が作ったツールの見本と実験メモを紹介します</p>
+  </div>
+  <nav aria-label="作品と実験メモ">
+    <a class="board__primary" href="/#work">
+      <span class="js-only">作品を試す</span>
+      <span class="nojs-only">作品の見本を見る</span>
+    </a>
+    <a href="/#notes"><span>実験メモを読む</span> <span aria-hidden="true">→</span></a>
+    <a href="/notes/detour-race/#計算した結果">
+      <span class="js-only">5 本のレールで遊ぶ</span>
+      <span class="nojs-only">レールの図と表を見る</span>
+      <span aria-hidden="true">→</span>
+    </a>
+  </nav>
+</section>

@@ -9,14 +9,12 @@ interface Props {
   class?: string;
   /** レールの形に合わせて文字がずれる量（em） */
   amp?: number;
-  /** レールがまっすぐな間だけ見せる、別の文 */
-  straight?: string[];
 }
-const { tag: Tag, lines, id, class: name, amp = 0.2, straight } = Astro.props;
+const { tag: Tag, lines, id, class: name, amp = 0.2 } = Astro.props;
 const rows = Array.isArray(lines) ? lines : [lines];
 ---
 
-<Tag id={id} class:list={['letters', name]} data-letters={amp} data-straight={straight?.join('\n')} aria-label={rows.join('')}>
+<Tag id={id} class:list={['letters', name]} data-letters={amp} aria-label={rows.join('')}>
   {
     rows.map((row) => (
       <span class="letters__row" aria-hidden="true">

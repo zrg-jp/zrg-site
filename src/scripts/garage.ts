@@ -1,31 +1,20 @@
 // ADR-20261223-1216
 // ページ全体で共有する状態。仕掛けどうしは直接呼び合わず、ここを通してつながる。
-import type { Chute } from '../lib/chute.ts';
 import { detourById, detours, type DetourId } from '../lib/detours.ts';
-import { letters } from '../lib/phrase.ts';
 import { detour, KNOB_X, MAX_Y, MIN_Y, presets, trackFromKnobs, type Track } from '../lib/track.ts';
 import { isCalm, recall, storable, store } from './env.ts';
 import { pull, run, type Spring } from './ticker.ts';
 
 interface Events {
-  /** レールの形が決まった */
-  shape: Track;
   /** ばねで揺れながら動く途中の形。ページの曲がりはこちらを使う */
   soft: Track;
-  /** 折れ尺に書いた言葉が変わった */
-  name: string;
   found: { id: DetourId; from: { x: number; y: number } };
   /** 衝撃。文字や道具が揺れる。位置は画面の px */
   knock: { x: number; y: number; power: number };
   /** 球が区画に届いて、照明が点いた */
   lit: HTMLElement;
-  /** レースが始まった・球がゴールした */
-  start: null;
-  goal: null;
-  /** ゴールの筒を敷き直した。chute が新しい形になっている */
-  pipe: null;
   log: string;
-  /** 球が箱までの道のりを進んだ（%） */
+  /** 球が終点までの道のりを進んだ（%） */
   move: number;
   /** 歯車の列が回った量（回転） */
   turn: number;
@@ -79,7 +68,6 @@ export function bend(next: readonly number[]) {
   dress();
   clearTimeout(saving);
   saving = window.setTimeout(() => store('knobs', knobs.map((v) => v.toFixed(3)).join()), 300);
-  emit('shape', track);
   if (isCalm()) {
     springs.forEach((s, i) => Object.assign(s, { value: knobs[i], speed: 0 }));
     softTrack = track;
@@ -89,41 +77,12 @@ export function bend(next: readonly number[]) {
 
 function wobble(dt: number) {
   let moving = false;
-  springs.forEach((s, i) => (moving = pull(s, knobs[i], dt, 520, 19) || moving));
+  if (!isCalm()) springs.forEach((s, i) => (moving = pull(s, knobs[i], dt, 520, 19) || moving));
   if (!moving) springs.forEach((s, i) => (s.value = knobs[i]));
   softTrack = moving ? trackFromKnobs(springs.map((s) => s.value)) : track;
   emit('soft', softTrack);
   return moving;
 }
-
-/** 鐘や落下の衝撃で、レールごとページをたわませる */
-export function jolt(power: number) {
-  if (isCalm()) return;
-  springs.forEach((s, i) => (s.speed += (i % 2 ? -1 : 1) * power));
-  run(wobble);
-}
-
-// --- 折れ尺の言葉 ---
-export const FIRST_WORDS = 'まっすぐじゃなくても先へ進める';
-let words = recall('words') || FIRST_WORDS;
-export const name = {
-  get words() {
-    return words;
-  },
-  /** 最初の文のままなら空。名前としては使わない */
-  get own() {
-    return words === FIRST_WORDS ? '' : words;
-  },
-  /** 球に書く 1 文字 */
-  get mark() {
-    return words === FIRST_WORDS ? 'Z' : (letters(words)[0] ?? 'Z');
-  },
-  set(next: string) {
-    words = next.trim() || FIRST_WORDS;
-    store('words', words === FIRST_WORDS ? '' : words);
-    emit('name', words);
-  },
-};
 
 // --- 寄り道の記録 ---
 const readFound = () =>
@@ -167,15 +126,6 @@ export function find(id: DetourId, from = pointer) {
   emit('found', { id, from });
 }
 
-export function forget() {
-  found = new Set();
-  persist();
-  document.dispatchEvent(new CustomEvent('zrg:refill'));
-}
-
-/** ゴールの鐘から最初のレールまでの筒。レースが形を決め、球がその中を通る。座標はページの左上からの px */
-export const chute: Chute = { points: [], fall: 0 };
-
 /** 球の道中。どの区画にいて、どこまで来たか（0〜1） */
 export const journey = { zone: '出発台', progress: 0 };
 
@@ -189,7 +139,7 @@ export function log(text: string) {
   emit('log', text);
 }
 
-// --- 歯車の列。折れ尺の下の歯車、天体模型、スクロールが同じ回転を分け合う ---
+// --- 天体模型とスクロールが同じ回転を分け合う ---
 let turned = 0;
 let spin = 0;
 export const gears = {
@@ -209,6 +159,10 @@ export const gears = {
   },
 };
 function rotate(dt: number) {
+  if (isCalm()) {
+    spin = 0;
+    return false;
+  }
   // 油の抵抗で速さに応じて減り、軸の摩擦で最後は止まりきる
   spin *= Math.exp(-dt * 1.2);
   spin -= Math.sign(spin) * Math.min(Math.abs(spin), 0.05 * dt);

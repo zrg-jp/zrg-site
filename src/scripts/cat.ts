@@ -471,7 +471,7 @@ export function setupCat() {
       covering = over;
       paint();
     },
-    'main label, main textarea',
+    'main label, main textarea, #sign a',
     // 記事の本文に重なっただけでは、寝床も猫も隠さない。押す所だけを避ける
     false,
   );

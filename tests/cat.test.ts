@@ -734,6 +734,7 @@ test('音を切っている間は、猫パンチも毛糸玉も、音の仕組�
   const stored: Record<string, string> = {};
   const put = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   put('matchMedia', () => ({ matches: false }));
+  put('document', { body: { classList: { contains: () => false } } });
   put('localStorage', { getItem: (k: string) => stored[k] ?? null, setItem: (k: string, v: string) => (stored[k] = v) });
   put('navigator', { userActivation: { hasBeenActive: true } });
   put('AudioContext', class {

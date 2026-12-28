@@ -1,14 +1,11 @@
 ---
+import Board from '../components/Board.astro';
 import Btw from '../components/bench/Btw.astro';
 import Glyphs from '../components/bench/Glyphs.astro';
 import Orrery from '../components/bench/Orrery.astro';
 import Phone from '../components/bench/Phone.astro';
-import Gears from '../components/Gears.astro';
 import Letters from '../components/Letters.astro';
 import NoteList from '../components/NoteList.astro';
-import Race from '../components/Race.astro';
-import Report from '../components/Report.astro';
-import Ruler from '../components/Ruler.astro';
 import Zone from '../components/Zone.astro';
 import { links, works } from '../data/site.ts';
 import { benchColor, flip } from '../data/zones.ts';
@@ -19,9 +16,9 @@ import { publishedNotes } from '../lib/notes.ts';
 const benches = { orrery: Orrery, phone: Phone, btw: Btw, glyphs: Glyphs };
 const notes = (await publishedNotes()).slice(0, 5);
 
-// 球はヒーローの右端から落ちてきて、区画ごとに向きを変えながら下りる
-let above = 'floor';
-let dir: Dir = 'left';
+// 看板の右端から、最初の Work を左へ渡る。
+let above = 'wall';
+let dir: Dir = 'right';
 const workZones = works.map((w) => {
   const zone = { above, dir: flip(dir), color: benchColor[w.bench] };
   above = zone.color;
@@ -33,18 +30,7 @@ const linkDir = flip(noteDir);
 ---
 
 <Base home footer={{ above: 'wall', dir: flip(linkDir) }}>
-  <Race />
-
-  <Zone id="about" color="floor" above="paper" dir="left" labelledby="about-title">
-    <div class="wrap about">
-      <Letters tag="h2" id="about-title" lines={['いろいろやる', '遊び場です']} />
-      <p>
-        Zigzag Runtime Garage（ZRG）では気になったことを調べたり作ったり試したりしています。思いついたツールや実験メモを気ままに並べています。
-      </p>
-    </div>
-    <Ruler />
-    <div class="wrap"><Gears /></div>
-  </Zone>
+  <Board />
 
   <section id="work" aria-labelledby="work-title">
     {
@@ -138,7 +124,6 @@ const linkDir = flip(noteDir);
           ))
         }
       </ul>
-      <Report />
     </div>
   </Zone>
 </Base>

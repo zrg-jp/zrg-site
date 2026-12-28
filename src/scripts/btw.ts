@@ -36,8 +36,8 @@ update();
 const answers: Record<string, () => string> = {
   where: () =>
     percent() >= 99
-      ? '箱に着いています。上へ戻ると球も箱から出てきます。'
-      : `「${journey.zone}」のところにいます。箱までの道のりはあと ${100 - percent()}% です。`,
+      ? '最後のレールに着いています。'
+      : `「${journey.zone}」のところにいます。終点までの道のりはあと ${100 - percent()}% です。`,
   next: () => {
     const rest = detours.filter((d) => !isFound(d.id));
     const open = rest.filter((d) => !('secret' in d)).slice(0, 2);
